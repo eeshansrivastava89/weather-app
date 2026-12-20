@@ -4,6 +4,8 @@
 
 How unusual is today’s high? How often does a forecast range contain the later temperature estimate? Can a fitted model beat yesterday’s temperature? Pick a city or a five-digit US ZIP and explore those questions using the same place across the app.
 
+[Try the Weather Clock](https://weather.eeshans.com/clock/). Drag the rim to explore a year, predict a daily mean, then compare five models over up to 90 past dates. The Python example includes the selected model and data when copied. The clock starts in Bellevue and shares the production archive with the main app.
+
 ## Run locally
 
 From the repository root, start a static server with Python 3.
@@ -12,7 +14,7 @@ From the repository root, start a static server with Python 3.
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open [the local preview](http://127.0.0.1:8765/). The app starts in New York. Select the city name beside the down chevron to search for a city or a five-digit US ZIP. The browser needs internet access for weather data. Static previews call the providers directly, so no Cloudflare setup or API key is needed. Use the offline tests for repeated checks to conserve provider quotas.
+Open [the local clock](http://127.0.0.1:8765/clock/) or [the local preview](http://127.0.0.1:8765/). The app starts in New York. Select the city name beside the down chevron to search for a city or a five-digit US ZIP. The browser needs internet access for weather data. Static previews call the providers directly, so no Cloudflare setup or API key is needed. Use the offline tests for repeated checks to conserve provider quotas.
 
 ## Explore the app
 
@@ -68,11 +70,11 @@ Leaving Accuracy cancels outstanding browser requests. A shared fetch already in
 Use a recent Node.js release and Python 3.10 or newer. The tests compare the Python examples with the JavaScript calculations using deterministic, synthetic inputs. These inputs stay out of the website.
 
 ```sh
-node --test *.test.mjs
+node --test *.test.mjs clock/*.test.mjs
 node tools/prepare-site.mjs
 python3 -m http.server 8776 --bind 127.0.0.1 --directory dist
 ```
 
-Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies nine public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
+Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies 16 public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
 
 A push to `main` runs the [GitHub Actions workflow](.github/workflows/deploy.yml). It tests the app, prepares `dist/` and publishes that directory to GitHub Pages. The Worker has a separate release step. See the [release checklist](docs/release.md) for deployment order, cache diagnostics and browser checks.

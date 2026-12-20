@@ -15,20 +15,31 @@ const files = [
   'live.mjs',
   'notebook.mjs',
   'verification.mjs',
+  'clock/index.html',
+  'clock/clock.css',
+  'clock/app.mjs',
+  'clock/weather.mjs',
+  'clock/forecast.mjs',
+  'clock/dial.mjs',
+  'clock/landscape.mjs',
 ]
 
 for (const name of files) {
   const source = lstatSync(join(root, name))
   if (!source.isFile() || !source.size) throw Error('Expected a non-empty file: ' + name)
 }
-mkdirSync(output, { recursive: true })
-if (!lstatSync(output).isDirectory()) throw Error('Expected dist/ to be a real directory')
-for (const entry of readdirSync(output, { withFileTypes: true })) {
-  if (!entry.isFile() || !files.includes(entry.name)) {
-    throw Error('Unexpected entry in dist/. Review it before continuing: ' + entry.name)
+for (const dir of ['', 'clock']) {
+  const path = join(output, dir)
+  mkdirSync(path, { recursive: true })
+  if (!lstatSync(path).isDirectory()) throw Error('Expected a real directory: ' + path)
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    const name = join(dir, entry.name)
+    if (name === 'clock' && entry.isDirectory()) continue
+    if (!entry.isFile() || !files.includes(name)) {
+      throw Error('Unexpected entry in dist/. Review it before continuing: ' + name)
+    }
   }
 }
-const html = readFileSync(join(root, 'index.html'), 'utf8')
 const marker = '<!-- analytics -->'
 let analytics = ''
 if (process.env.PUBLIC_ENABLE_ANALYTICS === 'true') {
@@ -41,12 +52,14 @@ if (process.env.PUBLIC_ENABLE_ANALYTICS === 'true') {
   if (host !== 'https://api-v2.eeshans.com' || ui !== 'https://us.posthog.com')
     throw Error('Unexpected PostHog proxy or UI host')
   if (allowed !== 'weather.eeshans.com') throw Error('Expected the weather production hostname')
-  if (!html.includes(marker)) throw Error('Missing analytics placeholder')
   const loader = readFileSync(join(root, 'tools/analytics.js'), 'utf8')
   analytics = `<script data-ph-key="${key}" data-ph-host="${host}" data-ph-ui-host="${ui}" data-ph-allowed-hosts="${allowed}">\n${loader}</script>`
 }
 for (const name of files) {
-  if (name === 'index.html') writeFileSync(join(output, name), html.replace(marker, () => analytics))
-  else copyFileSync(join(root, name), join(output, name))
+  if (name.endsWith('.html')) {
+    const html = readFileSync(join(root, name), 'utf8')
+    if (!html.includes(marker)) throw Error('Missing analytics placeholder in ' + name)
+    writeFileSync(join(output, name), html.replace(marker, () => analytics))
+  } else copyFileSync(join(root, name), join(output, name))
 }
 console.log('Prepared ' + files.length + ' static files in dist/. Nothing was published.')

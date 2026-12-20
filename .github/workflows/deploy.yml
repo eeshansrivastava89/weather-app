@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test statistics, Python examples and forecast checks
-        run: node --test *.test.mjs
+        run: node --test *.test.mjs clock/*.test.mjs
       - name: Prepare public files
         env:
           PUBLIC_ENABLE_ANALYTICS: ${{ vars.PUBLIC_ENABLE_ANALYTICS }}

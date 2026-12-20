@@ -1,6 +1,6 @@
 # Weather release checklist
 
-[Weather, Statistically](https://weather.eeshans.com/) publishes from `main` through [GitHub Actions](../.github/workflows/deploy.yml). Each push runs the tests, prepares nine public files in `dist/` and uploads that directory to GitHub Pages. A failed build leaves the current deployment in place.
+[Weather, Statistically](https://weather.eeshans.com/) publishes from `main` through [GitHub Actions](../.github/workflows/deploy.yml). Each push runs the tests, prepares 16 public files in `dist/` and uploads that directory to GitHub Pages. A failed build leaves the current deployment in place.
 
 GitHub Pages uses the GitHub Actions source and the custom domain `weather.eeshans.com`. Cloudflare hosts a DNS-only CNAME for `weather` pointing to `eeshansrivastava89.github.io`. GitHub handles the TLS certificate. DNS credentials stay out of the workflow.
 
@@ -19,7 +19,7 @@ GitHub Actions deploys the browser files only. The archive uses the standalone `
 
 The workflow reads `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` from repository secrets during the build. These are public browser values and will be visible in production HTML. Never use a personal API key. The proxy is `https://api-v2.eeshans.com`. Repository variables set `PUBLIC_ENABLE_ANALYTICS=true`, `PUBLIC_POSTHOG_UI_HOST=https://us.posthog.com` and `PUBLIC_ANALYTICS_ALLOWED_HOSTS=weather.eeshans.com`. The build rejects unexpected hosts or missing project keys when enabled.
 
-Verify that the production browser loads `/static/array.js` from the proxy and that navigation produces one `nav_clicked` event and one page view per route change. Local previews should send no analytics. The other eight files match the local output byte for byte.
+Verify that the production browser loads `/static/array.js` from the proxy and that navigation produces one `nav_clicked` event and one page view per route change. Local previews should send no analytics. Both HTML pages include the production loader. The other 14 files match the local output byte for byte.
 
 ## Before publishing
 
@@ -30,7 +30,7 @@ Verify that the production browser loads `/static/array.js` from the proxy and t
    git diff --check
    git diff --cached --name-only
    git ls-files --cached --ignored --exclude-standard
-   node --test *.test.mjs
+   node --test *.test.mjs clock/*.test.mjs
    node tools/prepare-site.mjs
    ```
 
@@ -44,10 +44,11 @@ Verify that the production browser loads `/static/array.js` from the proxy and t
 python3 -m http.server 8776 --bind 127.0.0.1 --directory dist
 ```
 
-Open [the release preview](http://127.0.0.1:8776/). Rebuild after any source change. The output has nine files. The preparation script refuses unexpected files instead of removing them.
+Open [the release preview](http://127.0.0.1:8776/). Rebuild after any source change. The output has 16 files. The preparation script refuses unexpected files instead of removing them.
 
 | Check | Expected behavior |
 | --- | --- |
+| Weather Clock | Open /clock/ on a phone. Check the shared history response, prediction, five models, horizon changes and Python. Confirm /clock/data/ is absent. |
 | Navigation | Open all five pages and Sources & methods. Reload a hash route. The author links in the header and footer open [Eeshan’s portfolio](https://eeshans.com/). |
 | Location | Open the city selector by its name and chevron on each page. Check keyboard focus after Escape. Try a city outside the US and a leading-zero US ZIP. Change places during loading. Old responses must never replace the new place. |
 | Today and Forecast | Use the wheel with the arrow keys. Change units. Select a forecast day and verify that the date, highlighted median and daily details agree. |
