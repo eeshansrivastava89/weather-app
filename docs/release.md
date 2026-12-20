@@ -4,6 +4,12 @@
 
 GitHub Pages uses the GitHub Actions source and the custom domain `weather.eeshans.com`. Cloudflare hosts a DNS-only CNAME for `weather` pointing to `eeshansrivastava89.github.io`. GitHub handles the TLS certificate. DNS credentials stay out of the workflow.
 
+## Analytics
+
+The workflow reads `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` from repository secrets during the build. These are public browser values and will be visible in production HTML. Never use a personal API key. The proxy is `https://api-v2.eeshans.com`. Repository variables set `PUBLIC_ENABLE_ANALYTICS=true`, `PUBLIC_POSTHOG_UI_HOST=https://us.posthog.com` and `PUBLIC_ANALYTICS_ALLOWED_HOSTS=weather.eeshans.com`. The build rejects unexpected hosts or missing project keys when enabled.
+
+Verify that the production browser loads `/static/array.js` from the proxy and that navigation produces one `nav_clicked` event and one page view per route change. Local previews should send no analytics. The other eight files match the local output byte for byte.
+
 ## Before publishing
 
 1. Review the source changes, including new modules. Run the following commands from the repository root.

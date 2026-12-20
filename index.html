@@ -18,7 +18,8 @@
     <title>Weather, Statistically · Eeshan Srivastava</title>
     <link rel="stylesheet" href="style.css?v=13" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <script type="module" src="script.js?v=15"></script>
+    <!-- analytics -->
+    <script type="module" src="script.js?v=16"></script>
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
@@ -28,15 +29,15 @@
           <img src="favicon.svg" alt="" width="34" height="34" />
           <div>
             Weather, Statistically<span>.</span>
-            <a class="byline" href="https://eeshans.com/" rel="author noopener" target="_blank">by eeshans.com</a>
+            <a class="byline" data-ph-event="nav_clicked" data-ph-target="portfolio" data-ph-placement="header" href="https://eeshans.com/" rel="author noopener" target="_blank">by eeshans.com</a>
           </div>
         </div>
         <nav aria-label="Pages">
-          <a href="#explore">Today</a>
-          <a href="#forecast">Forecast</a>
-          <a href="#accuracy">Accuracy</a>
-          <a href="#lessons">Learn</a>
-          <a href="#models">Models</a>
+          <a href="#explore" data-ph-event="nav_clicked" data-ph-target="explore" data-ph-placement="header">Today</a>
+          <a href="#forecast" data-ph-event="nav_clicked" data-ph-target="forecast" data-ph-placement="header">Forecast</a>
+          <a href="#accuracy" data-ph-event="nav_clicked" data-ph-target="accuracy" data-ph-placement="header">Accuracy</a>
+          <a href="#lessons" data-ph-event="nav_clicked" data-ph-target="lessons" data-ph-placement="header">Learn</a>
+          <a href="#models" data-ph-event="nav_clicked" data-ph-target="models" data-ph-placement="header">Models</a>
         </nav>
         <div class="controls">
           <div id="units" class="seg" role="group" aria-label="Units">
@@ -63,7 +64,7 @@
         </div>
       </div>
     </header>
-    <dialog id="search" aria-labelledby="searchTitle">
+    <dialog id="search" class="ph-no-capture" aria-labelledby="searchTitle">
       <div class="sectionhead">
         <h2 id="searchTitle">Change location</h2>
         <button id="close" aria-label="Close search">×</button>
@@ -89,11 +90,11 @@
     <footer class="wrap">
       <div class="credit">
         A project by Eeshan Srivastava
-        <a href="https://eeshans.com/" rel="author noopener" target="_blank"
+        <a data-ph-event="nav_clicked" data-ph-target="portfolio" data-ph-placement="footer" href="https://eeshans.com/" rel="author noopener" target="_blank"
           >eeshans.com <span aria-hidden="true">↗</span></a
         >
       </div>
-      <a href="#methods">Sources &amp; methods</a>
+      <a href="#methods" data-ph-event="nav_clicked" data-ph-target="methods" data-ph-placement="footer">Sources &amp; methods</a>
       <a href="#main">Back to top ↑</a>
     </footer>
   </body>

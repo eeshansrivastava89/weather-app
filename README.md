@@ -35,7 +35,9 @@ The footer’s **Sources & methods** page explains each calculation.
 
 ## Data and privacy
 
-A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using [GeoNames](https://www.geonames.org/). The browser sends coordinates to weather providers. The app keeps up to six places in tab memory until reload. It has no accounts, analytics or server-side forecast collection.
+A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using [GeoNames](https://www.geonames.org/). The browser sends coordinates to weather providers. The app keeps up to six places in tab memory until reload. It has no accounts or server-side forecast collection.
+
+Production uses the portfolio’s PostHog project through `api-v2.eeshans.com`. It uses browser identifiers and records page views and interactions. Named navigation events include the target, placement and source path. The app excludes the search dialog and location controls from automatic click capture. Local previews have analytics disabled.
 
 Weather data come from [Open-Meteo](https://open-meteo.com/en/licence), including NOAA and ECMWF, and the [NOAA GEFS archive via Dynamical.org](https://dynamical.org/catalog/noaa-gefs-forecast-35-day/). The app converts units, aggregates daily values and calculates statistics. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the Open-Meteo data license and [API terms](https://open-meteo.com/en/terms) for access conditions.
 

@@ -88,7 +88,7 @@ const openMeteo = '<a href="https://open-meteo.com/" target="_blank" rel="noopen
 function citySelector({ short = false } = {}) {
   const fullName = escapeHTML(place.place) + (place.zip ? ' · ' + place.zip : '')
   const label = short ? escapeHTML(place.place.split(',')[0]) : fullName
-  return `<button type="button" id="searchPlace" class="location" aria-haspopup="dialog" aria-controls="search"
+  return `<button type="button" id="searchPlace" class="location ph-no-capture" aria-haspopup="dialog" aria-controls="search"
     aria-label="${fullName}, change city or US ZIP" title="Change city or US ZIP">
     <span>${label}</span>
     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -322,7 +322,7 @@ function waiting() {
 function explore() {
   main.innerHTML = `<div class="hero">
     <div class="intro">
-      <div class="eyebrow">${escapeHTML(place.place.split(', ').slice(1).join(', ') || 'Weather')} ${place.zip ? ' / ' + place.zip : ''}</div>
+      <div class="eyebrow ph-no-capture">${escapeHTML(place.place.split(', ').slice(1).join(', ') || 'Weather')} ${place.zip ? ' / ' + place.zip : ''}</div>
       <h1>${citySelector({ short: true })}</h1>
       <div class="datebar">
         <label class="date"><span id="dateLabel"></span><input type="date" id="date" aria-label="Archive date" min="${year[0].date}" max="${year.at(-1).date}"></label>
@@ -356,7 +356,7 @@ function explore() {
     <div id="history"></div>
     <details><summary>Daily values from the Open-Meteo forecast model</summary>${table(live.history, true)}</details>
   </section>
-  ${recentPlaces.size > 1 ? '<section id="comparisonGrid"><div class="sectionhead"><h2>Places you’ve viewed</h2></div><div id="cities"></div></section>' : ''}`
+  ${recentPlaces.size > 1 ? '<section id="comparisonGrid"><div class="sectionhead"><h2>Places you’ve viewed</h2></div><div id="cities" class="ph-no-capture"></div></section>' : ''}`
   const dial = $('#dial')
   dial.onpointerdown = (e) => {
     if (e.pointerType === 'mouse') dial.setPointerCapture(e.pointerId)
@@ -657,7 +657,7 @@ function prediction(rows) {
       ${example(predictionCode(temp(guess), temp(target.t)), 'Your absolute error', f(yours, 2) + unit(), '<code>abs</code> removes the sign. Guessing two degrees too low costs the same as guessing two degrees too high.')}
       <button class="link" id="again">Try another date</button>`
         : `
-      <form id="guess">
+      <form id="guess" class="ph-no-capture">
         <label>Your prediction (${unit()})<input id="estimate" type="number" inputmode="decimal" step="any" min="${temp(-80)}" max="${temp(70)}" required placeholder="${f(temp(yesterday.t))}"></label>
         <button class="btn">Check my guess</button>
       </form>
@@ -905,6 +905,7 @@ function methods() {
 
     <details><summary>Today · location and current conditions</summary>
       <p>We start in New York. A search sends a US ZIP to <a href="https://www.zippopotam.us/">Zippopotam.us</a> or a city to <a href="https://open-meteo.com/en/docs/geocoding-api">Open-Meteo</a> using <a href="https://www.geonames.org/">GeoNames</a>. The selected coordinates go to the weather services. Up to six locations stay in memory until reload.</p>
+      <p>On weather.eeshans.com, PostHog uses browser identifiers to measure page views and interactions through the portfolio’s analytics proxy. The search dialog and city selector are excluded from automatic click tracking.</p>
       <p><a href="https://open-meteo.com/en/docs">Current weather</a> is a model estimate at the displayed local time. A visible tab checks for updates about every 15 minutes. Current precipitation covers the preceding model interval.</p>
     </details>
     <details><summary>Today · the wheel and historical comparisons</summary>
@@ -951,8 +952,9 @@ function render() {
   const openDetails = Array.from(main.querySelectorAll('details'), (d) => d.open)
   const calibrationDetails = new Set(Array.from(main.querySelectorAll('details[open]'), (d) => d.id))
   const guessEntry = $('#estimate')?.value
-  const same = page === route() && page !== undefined
+  const previousPage = page
   page = route()
+  const same = page === previousPage
   document.querySelectorAll('nav a').forEach((a) => {
     if (a.hash === '#' + page) a.setAttribute('aria-current', 'page')
     else a.removeAttribute('aria-current')
@@ -973,6 +975,8 @@ function render() {
     main.insertAdjacentHTML('afterbegin', '<p role="alert">' + error + '</p>')
   document.title =
     ($('nav [aria-current]')?.textContent ?? 'Methods') + ' · Weather, Statistically · Eeshan Srivastava'
+  // PostHog captures the initial load. Hash routes do not reload the page.
+  if (previousPage && !same) window.posthog?.capture('$pageview', { page, source_path: location.pathname })
   if (same) {
     main.querySelectorAll('details').forEach((d, i) => {
       d.open = page === 'accuracy' ? calibrationDetails.has(d.id) : !!openDetails[i]
@@ -1258,7 +1262,7 @@ function accuracy() {
     </div>
     <div id="compareLeads"></div>
     <details id="rawCheck"><summary>Inspect the forecasts and estimates</summary>
-    <p class="note" id="gridSource"></p><div class="scroll" tabindex="0" role="region" aria-label="90 target dates"><table id="checkTable"></table></div></details>
+    <p class="note ph-no-capture" id="gridSource"></p><div class="scroll" tabindex="0" role="region" aria-label="90 target dates"><table id="checkTable"></table></div></details>
     <p class="note">NOAA via <a href="https://dynamical.org/catalog/noaa-gefs-forecast-35-day/">Dynamical.org</a> · We allow eight days for ERA5 publication. This check covers one hour each day. It cannot score daily highs.</p>
     </div>
     <section id="audit"></section>`
