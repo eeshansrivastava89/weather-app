@@ -12,7 +12,7 @@ From the repository root, start a static server with Python 3.
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open [the local preview](http://127.0.0.1:8765/). The app starts in New York. Select the city name beside the down chevron to search for a city or a five-digit US ZIP. The browser needs internet access for weather data. There are no packages to install, API keys to configure or accounts to create.
+Open [the local preview](http://127.0.0.1:8765/). The app starts in New York. Select the city name beside the down chevron to search for a city or a five-digit US ZIP. The browser needs internet access for weather data. Static previews call the providers directly, so no Cloudflare setup or API key is needed. Use the offline tests for repeated checks to conserve provider quotas.
 
 ## Explore the app
 
@@ -35,7 +35,7 @@ The footer’s **Sources & methods** page explains each calculation.
 
 ## Data and privacy
 
-A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using [GeoNames](https://www.geonames.org/). The browser sends coordinates to weather providers. The app keeps up to six places in tab memory until reload. It has no accounts or server-side forecast collection.
+A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using [GeoNames](https://www.geonames.org/). The browser sends coordinates to weather providers for current conditions and the outlook. The app keeps up to six places in tab memory until reload. On the live site, a Cloudflare Worker shares historical weather by coordinates, product, time zone and date window. The private R2 bucket holds weather responses and timestamps. Cache keys contain coordinates. They exclude visitor IDs, ZIP codes and search text. The browser may cache a historical response for an hour and climate data for a day.
 
 Production uses the portfolio’s PostHog project through `api-v2.eeshans.com`. It uses browser identifiers and records page views and interactions. Named navigation events include the target, placement and source path. The app excludes the search dialog and location controls from automatic click capture. Local previews have analytics disabled.
 
@@ -49,6 +49,7 @@ The site uses HTML, CSS, native JavaScript modules and SVG. Each page has a hash
 | --- | --- |
 | [index.html](index.html), [style.css](style.css), [script.js](script.js) | Page structure, navigation, controls and active location |
 | [live.mjs](live.mjs) | City and ZIP lookup, current conditions, daily forecasts, reanalysis and archived daily highs |
+| [worker/index.mjs](worker/index.mjs) | Validate historical queries, combine simultaneous requests and update the private R2 cache |
 | [analysis.mjs](analysis.mjs) | Descriptive statistics, resampling, five prediction rules and rolling tests |
 | [charts.mjs](charts.mjs) | Temperature wheel, distribution charts, time series, scatterplots and ensemble ranges |
 | [verification.mjs](verification.mjs) | Archive requests, matching dates and scoring NOAA GEFS ranges |
@@ -56,9 +57,11 @@ The site uses HTML, CSS, native JavaScript modules and SVG. Each page has a hash
 
 **Today** combines the last 357 days of the 735-day ERA5 history used by Learn and Models with seven recent days of model history and today’s forecast. The archive ends eight local days ago. Seasonal comparisons use 1991–2020 highs within seven calendar days of the selected date. Returning to a place in the same tab reuses the daily archive for the same coordinates, time zone and date window, and the fixed climate reference for those coordinates and time zone. Current conditions still refresh independently.
 
-**Accuracy** requests 96 midnight UTC forecast starts in ten batches, up to five at a time. A target date counts only if ERA5 and all 31 members are available at 24, 72 and 168 hours. The daily high check uses complete local dates, so the two 90-day periods can differ by one day.
+**The shared archive** at `weather-api.eeshans.com` serves the production site. A Durable Object per dataset combines simultaneous requests. A new day refreshes the 735-day series with the missing days and 60 days of overlap for revisions. It rebuilds the series after 30 days or when grid or time metadata changes. Older corrections can take until the next rebuild to appear. The 1991–2020 series loads as its chart approaches the viewport and expires after 30 days. Opening Forecast alone makes no archive requests. Live conditions and the outlook remain independent of the archive.
 
-Leaving Accuracy cancels unfinished requests. Returning to a recent place reuses completed GEFS batches and the matching ERA5 data for those exact coordinates and UTC date. Reloading clears this in-memory cache. A new UTC day starts a fresh evaluation. If the archive is busy, the app stops sending queued requests and shows how many dates matched.
+**Accuracy** requests 96 midnight UTC forecast starts in ten or eleven fixed calendar batches, up to five at a time. Complete batches can be reused across consecutive UTC dates. The app keeps the original 31 temperatures for each scored lead. The two 90-day reference products use their own exact date windows. A target date counts only if ERA5 and all 31 members are available at 24, 72 and 168 hours. The daily high check uses complete local dates, so the two 90-day periods can differ by one day.
+
+Leaving Accuracy cancels outstanding browser requests. A shared fetch already in progress can finish for other readers. Returning to a recent place reuses completed GEFS batches and the matching ERA5 data for those exact coordinates and UTC date. Reloading clears this in-memory cache. A new UTC day starts a fresh evaluation using overlapping batches from the shared archive. If the archive is busy, the app stops sending queued requests and shows how many dates matched.
 
 ## Test and prepare a static site
 
@@ -72,4 +75,4 @@ python3 -m http.server 8776 --bind 127.0.0.1 --directory dist
 
 Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies nine public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
 
-A push to `main` runs the [GitHub Actions workflow](.github/workflows/deploy.yml). It tests the app, prepares `dist/` and publishes that directory to GitHub Pages. See the [release checklist](docs/release.md) for browser checks and hosting details.
+A push to `main` runs the [GitHub Actions workflow](.github/workflows/deploy.yml). It tests the app, prepares `dist/` and publishes that directory to GitHub Pages. The Worker has a separate release step. See the [release checklist](docs/release.md) for deployment order, cache diagnostics and browser checks.

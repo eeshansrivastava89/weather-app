@@ -6,7 +6,7 @@ import {
   samplingCode,
   correlationCode,
 } from './notebook.mjs?v=7'
-import { evaluation, evaluate, matchedDays, score, leads } from './verification.mjs?v=2'
+import { evaluation, evaluate, matchedDays, score, leads } from './verification.mjs?v=3'
 import { mean, sd, describe, regression, models, backtest, sampleMeans } from './analysis.mjs'
 import { monthNames, wheelOffset, wheel, marker, histogram, series, scatter, fan } from './charts.mjs?v=4'
 import {
@@ -19,7 +19,7 @@ import {
   climateFor,
   nearDate,
   previousRuns,
-} from './live.mjs?v=2'
+} from './live.mjs?v=3'
 
 const $ = (selector) => document.querySelector(selector)
 const main = $('#main')
@@ -228,6 +228,15 @@ async function load(next, refresh = false) {
     if (page === 'accuracy') audit()
     return
   }
+  if (['forecast', 'methods'].includes(page)) {
+    remember(place, recentPlaces.get(placeKey(place))?.archive, data.timezone)
+    status = ''
+    return
+  }
+  await loadHistory(data, controller)
+}
+
+async function loadHistory(data, controller) {
   const recent = recentPlaces.get(placeKey(place))
   let archive
   try {
@@ -269,6 +278,12 @@ function recentYear(archive, data) {
     return null
   return result
 }
+const climateObserver = 'IntersectionObserver' in window && new IntersectionObserver((entries) => {
+  if (entries.some((e) => e.isIntersecting && e.target === $('#climate'))) {
+    climateObserver.disconnect()
+    loadClimate()
+  }
+}, { rootMargin: '150px' })
 async function loadClimate() {
   if (!live || reference !== null) return
   const current = request
@@ -379,7 +394,7 @@ function explore() {
     <div id="history"></div>
     <details><summary>Daily values from the Open-Meteo forecast model</summary>${table(live.history, true)}</details>
   </section>
-  ${recentPlaces.size > 1 ? '<section id="comparisonGrid"><div class="sectionhead"><h2>Places you’ve viewed</h2></div><div id="cities" class="ph-no-capture"></div></section>' : ''}`
+  ${comparisonPlaces().length > 1 ? '<section id="comparisonGrid"><div class="sectionhead"><h2>Places you’ve viewed</h2></div><div id="cities" class="ph-no-capture"></div></section>' : ''}`
   const dial = $('#dial')
   dial.onpointerdown = (e) => {
     if (e.pointerType === 'mouse') dial.setPointerCapture(e.pointerId)
@@ -417,7 +432,10 @@ function explore() {
   transitions()
   historyPlot()
   if ($('#cities')) cityGrid()
-  loadClimate()
+  if (reference === null) {
+    if ('IntersectionObserver' in window) climateObserver.observe($('#climate'))
+    else loadClimate()
+  }
 }
 
 function pick(i) {
@@ -917,7 +935,7 @@ function methods() {
     <p>Weather estimates describe an area around the selected place. A thermometer at your address can read differently. ERA5 combines observations with a model to reconstruct past weather.</p>
 
     <details><summary>Today · location and current conditions</summary>
-      <p>We start in New York. A search sends a US ZIP to <a href="https://www.zippopotam.us/">Zippopotam.us</a> or a city to <a href="https://open-meteo.com/en/docs/geocoding-api">Open-Meteo</a> using <a href="https://www.geonames.org/">GeoNames</a>. The selected coordinates go to the weather services. Up to six locations stay in memory until reload.</p>
+      <p>We start in New York. A search sends a US ZIP to <a href="https://www.zippopotam.us/">Zippopotam.us</a> or a city to <a href="https://open-meteo.com/en/docs/geocoding-api">Open-Meteo</a> using <a href="https://www.geonames.org/">GeoNames</a>. The selected coordinates go to the weather services. Up to six locations stay in this tab until reload. Our Cloudflare cache shares historical weather by coordinates for up to 30 days after each write. The cache stores weather data without a visitor ID or search text.</p>
       <p>On weather.eeshans.com, PostHog uses browser identifiers to measure page views and interactions through the portfolio’s analytics proxy. The search dialog and city selector are excluded from automatic click tracking.</p>
       <p><a href="https://open-meteo.com/en/docs">Current weather</a> is a model estimate at the displayed local time. A visible tab checks for updates about every 15 minutes. Current precipitation covers the preceding model interval.</p>
     </details>
@@ -962,6 +980,7 @@ function render() {
         : focus.dataset.value
           ? '[data-value="' + focus.dataset.value + '"]'
           : null
+  if (climateObserver) climateObserver.disconnect()
   const openDetails = Array.from(main.querySelectorAll('details'), (d) => d.open)
   const calibrationDetails = new Set(Array.from(main.querySelectorAll('details[open]'), (d) => d.id))
   const guessEntry = $('#estimate')?.value
@@ -1007,6 +1026,10 @@ const route = () =>
         ? location.hash.slice(1)
         : 'explore'
 function navigate() {
+  if (live && !days && !status && !error && !['forecast', 'methods'].includes(route())) {
+    status = 'Loading daily history…'
+    loadHistory(live, request)
+  }
   render()
   if (['#distribution', '#climate', '#audit', '#ensemble'].includes(location.hash))
     $(location.hash)?.scrollIntoView()
@@ -1201,7 +1224,7 @@ function audit() {
 function remember(location, archive, timezone) {
   const key = placeKey(location)
   const monthly = new Map()
-  for (const d of archive) {
+  for (const d of archive ?? []) {
     const id = d.date.slice(0, 7)
     if (!monthly.has(id)) monthly.set(id, [])
     monthly.get(id).push(d.t)
@@ -1215,15 +1238,20 @@ function remember(location, archive, timezone) {
   })
   if (recentPlaces.size > 6) recentPlaces.delete(recentPlaces.keys().next().value)
 }
+// A forecast-only visit has no ERA5 series to compare yet.
+function comparisonPlaces() {
+  return Array.from(recentPlaces.values()).filter((p) => p.monthly.size)
+}
 function cityGrid() {
-  const last = Array.from(recentPlaces.values(), (p) => Array.from(p.monthly.keys()).at(-1)).sort()[0]
+  const places = comparisonPlaces()
+  const last = places.map((p) => Array.from(p.monthly.keys()).at(-1)).sort()[0]
   const dates = Array.from({ length: 12 }, (_, i) => {
     const d = new Date(last.slice(0, 7) + '-01')
     d.setUTCMonth(d.getUTCMonth() - 12 + i)
     return d.toISOString().slice(0, 7)
   })
   const head = dates.map((date) => monthNames[+date.slice(5) - 1].slice(0, 3))
-  const rows = Array.from(recentPlaces.values(), ({ location, monthly }) => {
+  const rows = places.map(({ location, monthly }) => {
     const values = dates.map((d) => mean(monthly.get(d)))
     const label = escapeHTML(location.place)
     return `<div class="matrix"><span>${label}</span>
@@ -1232,7 +1260,7 @@ function cityGrid() {
   })
   $('#cities').innerHTML =
     `<div class="matrix headings"><span>Monthly mean</span>${head.map((m) => '<span>' + m + '</span>').join('')}<span>Range</span></div>${rows.reverse().join('')}
-  <p class="note">ERA5 · ${dates[0]} to ${dates.at(-1)} · ${unit()}. Range is the gap between the warmest and coolest monthly means. The last six places stay here until you reload.</p>`
+  <p class="note">ERA5 · ${dates[0]} to ${dates.at(-1)} · ${unit()}. Range is the gap between the warmest and coolest monthly means. Up to six places with loaded history stay here until you reload.</p>`
 }
 
 function pauseArchive() {

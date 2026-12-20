@@ -1,9 +1,9 @@
-import { shiftDate } from './live.mjs'
+import { shiftDate, dataUrl, archiveUrl, sharedArchive } from './live.mjs?v=3'
 import { mean } from './analysis.mjs'
 
 export const leads = [1, 3, 7]
 const product = 'noaa-gefs-forecast-35-day'
-// Ten queries in two waves. Keep requests separate so each can render or retry independently.
+// Up to ten runs per query. Keep requests separate so each can render or retry independently.
 const maxConcurrent = 5
 const midnight = (date) => date + 'T00:00:00Z'
 const utcDay = () => new Date().toISOString().slice(0, 10)
@@ -13,12 +13,23 @@ export function evaluationWindow(today = utcDay()) {
   const dates = Array.from({ length: 90 }, (_, i) => shiftDate(end, i - 89))
   // Ninety targets share 96 initialization dates. The API allows ten per query.
   const batches = []
-  for (let offset = 0; offset < 96; offset += 10) {
+  // Fixed UTC blocks allow reuse across days. Only the two edges move.
+  for (let offset = 0; offset < 96;) {
+    const before = shiftDate(end, -offset)
+    const size = Math.min(96 - offset, (Date.parse(before) / 86400000) % 10 || 10)
     batches.push({
-      initTimesAfter: midnight(shiftDate(end, -Math.min(offset + 11, 97))),
-      initTimesBefore: midnight(shiftDate(end, -offset)),
+      initTimesAfter: midnight(shiftDate(before, -size - 1)),
+      initTimesBefore: midnight(before),
     })
+    offset += size
   }
+  // Start the full blocks first so a short final request doesn't delay the first results.
+  batches.sort(
+    (a, b) =>
+      Date.parse(b.initTimesBefore) -
+      Date.parse(b.initTimesAfter) -
+      (Date.parse(a.initTimesBefore) - Date.parse(a.initTimesAfter)),
+  )
   return { dates, batches }
 }
 
@@ -143,21 +154,29 @@ async function fetchJson(url, signal, options) {
 }
 
 async function getReference({ grid, dates }, signal) {
-  const params = new URLSearchParams({
-    latitude: grid.latitude,
-    longitude: grid.longitude,
-    timezone: 'UTC',
-    elevation: 'nan',
-    cell_selection: 'nearest',
-    models: 'era5',
-    hourly: 'temperature_2m',
-    start_date: dates[0],
-    end_date: dates.at(-1),
-  })
-  return readReference(
-    await fetchJson('https://archive-api.open-meteo.com/v1/archive?' + params, signal),
-    grid,
-  )
+  const point = { latitude: grid.latitude, longitude: grid.longitude }
+  return readReference(await fetchJson(dataUrl('reference', point, dates.at(-1)), signal), grid)
+}
+
+export function gefsRequest(location, batch) {
+  return [
+    'https://api.dynamical.org/v1/forecasts',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        queries: [
+          {
+            dataProductId: product,
+            location,
+            ...batch,
+            variables: ['temperature_2m'],
+            maxLeadTimeHours: 168,
+          },
+        ],
+      }),
+    },
+  ]
 }
 
 export function evaluation({ latitude, longitude }, today = utcDay()) {
@@ -193,21 +212,17 @@ export async function evaluate(job, signal, update) {
     while (queue.length && !signal.aborted) {
       const batch = queue.shift()
       try {
-        const data = await fetchJson('https://api.dynamical.org/v1/forecasts', signal, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            queries: [
-              {
-                dataProductId: product,
-                location: job.location,
-                ...batch,
-                variables: ['temperature_2m'],
-                maxLeadTimeHours: 168,
-              },
-            ],
-          }),
-        })
+        const [url, options] = sharedArchive
+          ? [
+              archiveUrl(
+                'gefs',
+                job.location,
+                batch.initTimesBefore.slice(0, 10),
+                batch.initTimesAfter.slice(0, 10),
+              ),
+            ]
+          : gefsRequest(job.location, batch)
+        const data = await fetchJson(url, signal, options)
         if (signal.aborted) return
         const { grid, runs } = readRuns(data.results[0], job.location, batch)
         if (job.grid && !nearGrid(grid, job.grid, 0.001)) throw Error('Grid changed')

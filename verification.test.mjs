@@ -44,7 +44,7 @@ test('exclusive queries cover exactly 96 runs for 90 common target dates across 
   const job = makeJob()
   assert.equal(job.dates.at(-1), '2024-03-02')
   assert.ok(job.dates.includes('2024-02-29'))
-  assert.equal(job.batches.length, 10)
+  assert.ok([10, 11].includes(job.batches.length))
   for (const batch of job.batches) {
     const { runs } = readRuns(fixture(batch), point, batch)
     assert.ok(runs.size <= 10)
@@ -145,12 +145,13 @@ test('on-demand requests match grid, bound concurrency, preserve good batches an
   const run = () => evaluate(job, new AbortController().signal, () => {})
   await run()
   assert.ok(job.problem)
-  assert.equal(job.completed.size, 9)
-  assert.equal(matchedDays(job).filter(Boolean).length, 80)
+  assert.equal(job.completed.size, job.batches.length - 1)
+  // The first missing block invalidates 14 target dates across the three leads.
+  assert.equal(matchedDays(job).filter(Boolean).length, 76)
   await run()
   await run()
   assert.equal(job.problem, '')
-  assert.equal(post, 11)
+  assert.equal(post, job.batches.length + 1)
   assert.equal(get, 1)
   assert.equal(max, 5)
   assert.equal(matchedDays(job).filter(Boolean).length, 90)
@@ -230,7 +231,7 @@ test('a delayed or unavailable reference can resume with all 96 NOAA runs alread
     return Response.json(era(job.dates))
   })
   await evaluate(job, controller.signal, () => {
-    if (job.completed.size === 10) {
+    if (job.completed.size === job.batches.length) {
       controller.abort()
       release()
     }
@@ -241,6 +242,6 @@ test('a delayed or unavailable reference can resume with all 96 NOAA runs alread
   assert.match(job.problem, /ERA5/)
   await retry()
   assert.equal(matchedDays(job).filter(Boolean).length, 90)
-  assert.equal(posts, 10)
+  assert.equal(posts, job.batches.length)
   assert.equal(asks, 3)
 })

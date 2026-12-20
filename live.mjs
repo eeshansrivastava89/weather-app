@@ -176,23 +176,44 @@ export async function ensemble({ latitude, longitude, timezone, outlook }, signa
 }
 
 export const shiftDate = (date, n) => new Date(Date.parse(date) + 86400000 * n).toISOString().slice(0, 10)
-const archiveFields =
+// Production shares historical data. Local static previews keep the same upstream queries.
+export const sharedArchive = globalThis.location?.hostname === 'weather.eeshans.com'
+export function archiveUrl(kind, { latitude, longitude, timezone }, end, start) {
+  const params = new URLSearchParams({ latitude, longitude })
+  if (timezone) params.set('timezone', timezone)
+  if (end) params.set('end', end)
+  if (start) params.set('start', start)
+  return 'https://weather-api.eeshans.com/v1/' + kind + '?' + params
+}
+
+export const historyFields =
   'temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_mean'
-function reanalysis({ latitude, longitude, timezone }, start_date, end_date, daily, signal) {
-  return json(
-    'https://archive-api.open-meteo.com/v1/archive?' +
-      new URLSearchParams({
-        latitude,
-        longitude,
-        timezone,
-        models: 'era5',
-        start_date,
-        end_date,
-        daily,
-      }),
-    signal,
+export const previousFields = [1, 3, 7].map((h) => 'temperature_2m_previous_day' + h).join(',')
+export function sourceUrl(kind, { latitude, longitude, timezone }, end, start) {
+  const previous = kind === 'previous'
+  const climate = kind === 'climate'
+  const params = new URLSearchParams({
+    latitude,
+    longitude,
+    timezone: kind === 'reference' ? 'UTC' : timezone,
+    models: previous ? 'gfs_global' : 'era5',
+    start_date: climate ? '1991-01-01' : (start ?? shiftDate(end, kind === 'history' ? -734 : -89)),
+    end_date: climate ? '2020-12-31' : end,
+  })
+  if (kind === 'reference') {
+    params.set('elevation', 'nan')
+    params.set('cell_selection', 'nearest')
+    params.set('hourly', 'temperature_2m')
+  } else if (previous) params.set('hourly', previousFields)
+  else params.set('daily', climate ? 'temperature_2m_max' : historyFields)
+  return (
+    (previous
+      ? 'https://previous-runs-api.open-meteo.com/v1/forecast?'
+      : 'https://archive-api.open-meteo.com/v1/archive?') + params
   )
 }
+export const dataUrl = sharedArchive ? archiveUrl : sourceUrl
+
 export async function historyFor(point, signal, recent) {
   const today = point.outlook[0].date
   if (
@@ -203,13 +224,7 @@ export async function historyFor(point, signal, recent) {
     recent.archive.at(-1)?.date === shiftDate(today, -8)
   )
     return recent.archive
-  const { daily } = await reanalysis(
-    point,
-    shiftDate(today, -742),
-    shiftDate(today, -8),
-    archiveFields,
-    signal,
-  )
+  const { daily } = await json(dataUrl('history', point, shiftDate(today, -8)), signal)
   const rows = daily.time.map((date, i) => ({
     date,
     t: daily.temperature_2m_mean[i],
@@ -227,7 +242,7 @@ export async function historyFor(point, signal, recent) {
 }
 
 export async function climateFor(point, signal) {
-  const { daily } = await reanalysis(point, '1991-01-01', '2020-12-31', 'temperature_2m_max', signal)
+  const { daily } = await json(dataUrl('climate', point), signal)
   return daily.time
     .map((date, i) => ({ date, high: daily.temperature_2m_max[i] }))
     .filter((d) => Number.isFinite(d.high))
@@ -242,16 +257,8 @@ export function nearDate(reference, date) {
 
 export async function previousRuns({ latitude, longitude, timezone }, history, signal) {
   const reference = history.slice(-90)
-  const params = new URLSearchParams({
-    latitude,
-    longitude,
-    timezone,
-    models: 'gfs_global',
-    start_date: reference[0].date,
-    end_date: reference.at(-1).date,
-    hourly: [1, 3, 7].map((h) => 'temperature_2m_previous_day' + h).join(','),
-  })
-  const { hourly } = await json('https://previous-runs-api.open-meteo.com/v1/forecast?' + params, signal)
+  const url = dataUrl('previous', { latitude, longitude, timezone }, reference.at(-1).date)
+  const { hourly } = await json(url, signal)
   return pairedHighs(reference, hourly)
 }
 
