@@ -1,107 +1,103 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Weather</title>
-    <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <link rel="icon" href="favicon.svg" type="image/svg+xml">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2220%22 fill=%22%230071e3%22 /><path d=%22M30,50 Q50,25 70,50 Q50,75 30,50%22 fill=%22white%22 stroke=%22white%22 stroke-width=%222%22 /><circle cx=%2265%22 cy=%2240%22 r=%2210%22 fill=%22%23ffcc00%22 /></svg>" type="image/svg+xml" />
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-</head>
-<body>
-    <div class="container">
-        <h1>Weather</h1>
-        <div class="search-box">
-            <input type="text" id="zip-code" placeholder="Enter zip code" maxlength="5">
-            <button id="search-btn">Search</button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="author" content="Eeshan Srivastava" />
+    <link rel="author" href="https://eeshans.com/" />
+    <meta property="og:title" content="Weather, Statistically · Eeshan Srivastava" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:description"
+      content="Explore a year of weather, check 90 days of NOAA forecasts and learn statistics with a city of your choice."
+    />
+    <meta
+      name="description"
+      content="Explore a year of daily weather, check a local forecast, and test statistical models on historical temperatures."
+    />
+    <title>Weather, Statistically · Eeshan Srivastava</title>
+    <link rel="stylesheet" href="style.css?v=13" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <script type="module" src="script.js?v=14"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <div class="wrap bar">
+        <div class="brand">
+          <img src="favicon.svg" alt="" width="34" height="34" />
+          <div>
+            Weather, Statistically<span>.</span>
+            <a class="byline" href="https://eeshans.com/" rel="author noopener" target="_blank">by eeshans.com</a>
+          </div>
         </div>
-        <div id="error-message"></div>
-        <div id="weather-container" class="hidden">
-            <div class="location">
-                <h2 id="city-name"></h2>
-                <p id="date-time"></p>
-            </div>
-            <div class="weather-info">
-                <div class="weather-icon">
-                    <img id="weather-icon" src="" alt="Weather Icon">
-                </div>
-                <div class="temperature">
-                    <h2 id="temperature"></h2>
-                    <p id="feels-like"></p>
-                </div>
-            </div>
-            <div class="details">
-                <div class="detail-item">
-                    <i class="fas fa-cloud"></i>
-                    <div>
-                        <p>Condition</p>
-                        <p id="condition"></p>
-                    </div>
-                </div>
-                <div class="detail-item">
-                    <i class="fas fa-droplet"></i>
-                    <div>
-                        <p>Humidity</p>
-                        <p id="humidity"></p>
-                    </div>
-                </div>
-                <div class="detail-item">
-                    <i class="fas fa-wind"></i>
-                    <div>
-                        <p>Wind</p>
-                        <p id="wind"></p>
-                    </div>
-                </div>
-                <div class="detail-item">
-                    <i class="fas fa-cloud-rain"></i>
-                    <div>
-                        <p>Precipitation</p>
-                        <p id="precipitation"></p>
-                    </div>
-                </div>
-            </div>
-            
-            <!-- Historical Weather Data Section -->
-            <div id="historical-data-container" class="historical-section hidden">
-                <h3>90-Day History + 8-Day Forecast</h3>
-                <div class="data-source-container">
-                    <span id="data-source-label" class="data-source-label"></span>
-                </div>
-                <div class="table-container">
-                    <table id="historical-table">
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Temperature</th>
-                                <th>Condition</th>
-                                <th>Humidity</th>
-                                <th>Precipitation</th>
-                                <th>Wind</th>
-                            </tr>
-                        </thead>
-                        <tbody id="historical-data">
-                            <!-- Historical data will be inserted here -->
-                        </tbody>
-                    </table>
-                </div>
-                <div id="graph-container" class="graph-container hidden">
-                    <div class="graph-controls">
-                        <h4>Weather Trend</h4>
-                        <select id="metric-selector">
-                            <option value="temperature">Temperature</option>
-                            <option value="humidity">Humidity</option>
-                            <option value="precipitation">Precipitation</option>
-                            <option value="wind">Wind Speed</option>
-                        </select>
-                    </div>
-                    <canvas id="temperature-chart"></canvas>
-                </div>
-                <div id="historical-error" class="error-message hidden"></div>
-            </div>
+        <nav aria-label="Pages">
+          <a href="#explore">Today</a>
+          <a href="#forecast">Forecast</a>
+          <a href="#accuracy">Accuracy</a>
+          <a href="#lessons">Learn</a>
+          <a href="#models">Models</a>
+        </nav>
+        <div class="controls">
+          <div id="units" class="seg" role="group" aria-label="Units">
+            <button aria-pressed="true" title="US units">°F</button>
+            <button aria-pressed="false" title="Metric units">°C</button>
+          </div>
+          <button id="theme" aria-label="Switch theme" title="Switch theme">
+            <svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            >
+              <g class="sun">
+                <circle cx="12" cy="12" r="4.5" />
+                <path d="M12 1v3M12 20v3M1 12h3M20 12h3M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2" />
+              </g>
+              <path class="moon" d="M21 13A9.5 9.5 0 0 1 11 3a9.5 9.5 0 1 0 10 10Z" />
+            </svg>
+          </button>
         </div>
-    </div>
-    <script src="script.js"></script>
-</body>
+      </div>
+    </header>
+    <dialog id="search" aria-labelledby="searchTitle">
+      <div class="sectionhead">
+        <h2 id="searchTitle">Change location</h2>
+        <button id="close" aria-label="Close search">×</button>
+      </div>
+      <form id="lookup">
+        <input
+          type="search"
+          id="query"
+          required
+          maxlength="100"
+          aria-label="City or US ZIP"
+          placeholder="City or US ZIP"
+          autocomplete="off"
+        />
+        <button class="btn">Search</button>
+      </form>
+      <div id="matches" role="status"></div>
+    </dialog>
+    <main class="wrap" tabindex="-1" id="main">
+      <p role="status">Loading weather…</p>
+      <noscript
+        >Enable JavaScript to calculate the charts.
+        <a href="weather_by_zip_final.csv">Download the historical sample CSV</a>.</noscript
+      >
+    </main>
+    <footer class="wrap">
+      <div class="credit">
+        A project by Eeshan Srivastava
+        <a href="https://eeshans.com/" rel="author noopener" target="_blank"
+          >eeshans.com <span aria-hidden="true">↗</span></a
+        >
+      </div>
+      <a href="#methods">Sources &amp; methods</a>
+      <a href="#main">Back to top ↑</a>
+    </footer>
+  </body>
 </html>

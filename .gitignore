@@ -1,6 +1,8 @@
 # Environment variables and API keys
 .env
 config.js
+.cloudflare/
+.wrangler/
 
 # Dependency directories
 node_modules/
@@ -21,3 +23,10 @@ ehthumbs.db
 Thumbs.db
 
 .databricks
+
+# Private project notes and agent instructions at any depth
+[Mm][Ee][Mm][Oo][Rr][Yy].[Mm][Dd]
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+
+# Generated static site
+/dist/
