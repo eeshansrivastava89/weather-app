@@ -159,7 +159,6 @@ test('five models handle seasonal, flat, trending, alternating and spiky series 
 })
 
 import { locations, nearDate, shiftDate, pairedHighs, historyFor } from './live.mjs'
-import { fan, wheelOffset, wheel } from './charts.mjs'
 
 test('climate window wraps New Year and includes February 29 only when it occurs', () => {
   const reference = Array.from({ length: 10958 }, (_, i) => ({ date: shiftDate('1991-01-01', i), high: i }))
@@ -227,31 +226,6 @@ test('history requests end eight days before the location date and need contiguo
   daily.temperature_2m_mean[40] = null
   await assert.rejects(historyFor(p), /Incomplete/)
 })
-test('rolling wheel places January first, renders extreme temperatures and draws 365 spokes', () => {
-  const days = series
-    .slice(-365)
-    .map((d, i) => ({ ...d, low: i === 0 ? -55 : d.low, high: i === 364 ? 49 : d.high }))
-  assert.equal(days[wheelOffset(days)].date.slice(5), '01-01')
-  const svg = wheel(days, 364, false)
-  assert.equal(svg.match(/class="range"/g).length, 365)
-  assert.doesNotMatch(svg, /NaN|Infinity|undefined/)
-})
-
-test('one forecast plot overlays all complete member paths, both ranges and eight daily medians', () => {
-  const time = series.slice(-8).map((d) => d.date)
-  const daily = { time }
-  for (let i = 0; i < 31; i++)
-    daily['temperature_2m_max_member' + i] = series.slice(-8).map((d) => d.high - i / 10)
-  const days = ensembleRows(daily, time)
-  for (const width of [292, 600]) {
-    const chart = fan(days, width, (x) => x * 1.8 + 32)
-    assert.equal(chart.match(/class="member"/g).length, 31)
-    assert.equal(chart.match(/class="mark"/g).length, 8)
-    for (const cls of ['inner', 'outer', 'observed']) assert.ok(chart.includes('class="' + cls + '"'))
-    assert.doesNotMatch(chart, /NaN|undefined|Infinity/)
-  }
-})
-
 test('daily archive reuse requires matching coordinates, timezone and local date window', async (t) => {
   const archive = sampleDays()
   const location = { latitude: 48.85, longitude: 2.35 }

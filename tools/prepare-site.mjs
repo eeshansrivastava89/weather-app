@@ -8,13 +8,8 @@ const output = join(root, 'dist')
 const files = [
   'index.html',
   'favicon.svg',
-  'style.css',
-  'script.js',
   'analysis.mjs',
-  'charts.mjs',
   'live.mjs',
-  'notebook.mjs',
-  'verification.mjs',
   'clock/index.html',
   'clock/clock.css',
   'clock/app.mjs',
@@ -56,7 +51,7 @@ if (process.env.PUBLIC_ENABLE_ANALYTICS === 'true') {
   analytics = `<script data-ph-key="${key}" data-ph-host="${host}" data-ph-ui-host="${ui}" data-ph-allowed-hosts="${allowed}">\n${loader}</script>`
 }
 for (const name of files) {
-  if (name.endsWith('.html')) {
+  if (name === 'index.html') {
     const html = readFileSync(join(root, name), 'utf8')
     if (!html.includes(marker)) throw Error('Missing analytics placeholder in ' + name)
     writeFileSync(join(output, name), html.replace(marker, () => analytics))

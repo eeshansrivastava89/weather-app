@@ -1,10 +1,8 @@
 # Weather, Statistically
 
-[Open the weather app and statistics classroom](https://weather.eeshans.com/) by [Eeshan Srivastava](https://eeshans.com/).
+[Open the Weather Clock](https://weather.eeshans.com/) by [Eeshan Srivastava](https://eeshans.com/).
 
-How unusual is today’s high? How often does a forecast range contain the later temperature estimate? Can a fitted model beat yesterday’s temperature? Pick a city or a five-digit US ZIP and explore those questions using the same place across the app.
-
-[Try the Weather Clock](https://weather.eeshans.com/clock/). Drag the rim to explore a year, predict a daily mean, then compare five models over up to 90 past dates. The Python example includes the selected model and data when copied. The clock starts in Bellevue and shares the production archive with the main app.
+Drag the rim to explore a year of daily temperatures and precipitation. Scroll down to predict the next day’s mean temperature, compare five forecasting models and see the Python behind the results. Select the city name to search by city or five-digit US ZIP. The default location is Bellevue, Washington.
 
 ## Run locally
 
@@ -14,56 +12,38 @@ From the repository root, start a static server with Python 3.
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open [the local clock](http://127.0.0.1:8765/clock/) or [the local preview](http://127.0.0.1:8765/). The app starts in New York. Select the city name beside the down chevron to search for a city or a five-digit US ZIP. The browser needs internet access for weather data. Static previews call the providers directly, so no Cloudflare setup or API key is needed. Use the offline tests for repeated checks to conserve provider quotas.
+Open [the local clock](http://127.0.0.1:8765/). The browser needs internet access for weather data. Local previews use the providers directly. The loopback preview on port 8765 can also read optional, gitignored records in `clock/data/`. These stay out of the release.
 
-## Explore the app
+## Reading the clock
 
-| Page | What to try |
-| --- | --- |
-| Today | Select a date on the wheel. Compare the daily high with 30 years of nearby calendar dates. Switch between the month and the full year for the daily mean. Search a second place to compare monthly averages. |
-| Forecast | Select one of eight days. Read the low and high from Open-Meteo’s blend, then see how much NOAA’s ensemble members disagree about that day’s high. |
-| Accuracy | Compare the middle 50%, 80% and 90% of predictions at three lead times. Select a date to inspect all 31 members. The separate daily high check uses a different NOAA product. |
-| Learn | Predict a hidden temperature, test a rule over 90 days, resample its errors and explore seasonal correlation. The Python examples follow the controls. JavaScript computes the results. |
-| Models | Compare five rules on the same dates. Select a row to see the predictions, errors and interval coverage. Changing the target coverage changes the band around each prediction. |
-
-The footer’s **Sources & methods** page explains each calculation.
-
-## Reading the results
-
-- **Current weather** is a model estimate. A visible tab checks for fresh data about every 15 minutes. Data availability and update times vary by provider.
-- **ERA5** reconstructs past weather on a grid using observations and a model. A nearby thermometer can disagree. The app allows eight days for publication.
-- **Forecast accuracy** checks two archived NOAA products against ERA5. GEFS is scored at midnight UTC. GFS Global is scored on local daily highs. Neither score verifies the blended outlook or the live ensemble high bands. A single season cannot establish year-round reliability.
-- **Learning and model comparisons** use historical data. The lesson ends on the chosen hidden date. Models always tests the latest available archive window. Results can differ when the dates differ.
+- Each spoke spans a day’s low and high. Its color follows the mean. The line averages up to seven daily means. The blue inner strokes show precipitation. The scenery illustrates changes in temperature and daylight.
+- Open-Meteo supplies current conditions and recent daily estimates. ERA5 reconstructs earlier weather on a grid. A nearby thermometer can disagree. The 735-day archive ends eight local days ago. Recent model estimates complete the dial.
+- The [prediction](https://weather.eeshans.com/#predict) hides the next daily mean. For recent dates it uses the latest complete historical target. If the archive is unavailable, only available dates appear and the lesson uses recent model history.
+- The [model comparison](https://weather.eeshans.com/#experiment) tests persistence, a moving average, exponential smoothing, linear regression and nearest neighbors. Each fit uses up to 180 days ending 1, 3 or 7 days before its target. All five predict the same set of up to 90 historical dates. Drag across the chart to inspect one date.
+- Average miss is the mean absolute error. The replay assumes daily means were available at the end of each day. It cannot account for publication delays or subsequent revisions. Tuning on the test dates can overstate future performance. A separate forecast uses data through yesterday when recent coverage is available.
+- The [Python example](https://weather.eeshans.com/#notebook) reflects the selected model and date. Copying includes the daily means in Celsius. JavaScript runs the calculations on the page.
 
 ## Data and privacy
 
-A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using [GeoNames](https://www.geonames.org/). The browser sends coordinates to weather providers for current conditions and the outlook. The app keeps up to six places in tab memory until reload. On the live site, a Cloudflare Worker shares historical weather by coordinates, product, time zone and date window. The private R2 bucket holds weather responses and timestamps. Cache keys contain coordinates. They exclude visitor IDs, ZIP codes and search text. The browser may cache a historical response for an hour and climate data for a day.
+A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes to [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) using [GeoNames](https://www.geonames.org/). The browser sends coordinates to weather providers for current conditions and the outlook. The app keeps up to six places in tab memory until reload. On the live site, a Cloudflare Worker shares historical weather by coordinates, product, time zone and date window. The private R2 bucket holds weather responses and timestamps. Cache keys contain coordinates. They exclude visitor IDs, ZIP codes and search text. The browser may cache a historical response for an hour.
 
 Production uses the portfolio’s PostHog project through `api-v2.eeshans.com`. It uses browser identifiers and records page views and interactions. Named navigation events include the target, placement and source path. The app excludes the search dialog and location controls from automatic click capture. Local previews have analytics disabled.
 
-Weather data come from [Open-Meteo](https://open-meteo.com/en/licence), including NOAA and ECMWF, and the [NOAA GEFS archive via Dynamical.org](https://dynamical.org/catalog/noaa-gefs-forecast-35-day/). The app converts units, aggregates daily values and calculates statistics. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the Open-Meteo data license and [API terms](https://open-meteo.com/en/terms) for access conditions.
+Weather data come from [Open-Meteo](https://open-meteo.com/en/licence), including ECMWF’s ERA5. The app converts units, aggregates daily values and calculates statistics. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the Open-Meteo data license and [API terms](https://open-meteo.com/en/terms) for access conditions.
 
 ## How it works
 
-The site uses HTML, CSS, native JavaScript modules and SVG. Each page has a hash route, so opening a lesson or refreshing a chart needs no server-side router.
+The site uses HTML, CSS, native JavaScript modules and Canvas. The root is the only application entry point. Saved links under `/clock/` forward to the root with their query and section intact.
 
 | File | Responsibility |
 | --- | --- |
-| [index.html](index.html), [style.css](style.css), [script.js](script.js) | Page structure, navigation, controls and active location |
-| [live.mjs](live.mjs) | City and ZIP lookup, current conditions, daily forecasts, reanalysis and archived daily highs |
-| [worker/index.mjs](worker/index.mjs) | Validate historical queries, combine simultaneous requests and update the private R2 cache |
-| [analysis.mjs](analysis.mjs) | Descriptive statistics, resampling, five prediction rules and rolling tests |
-| [charts.mjs](charts.mjs) | Temperature wheel, distribution charts, time series, scatterplots and ensemble ranges |
-| [verification.mjs](verification.mjs) | Archive requests, matching dates and scoring NOAA GEFS ranges |
-| [notebook.mjs](notebook.mjs) | Lesson sequence and Python examples |
+| [index.html](index.html), [clock/clock.css](clock/clock.css), [clock/app.mjs](clock/app.mjs) | Single-page layout, gestures, controls and lesson |
+| [clock/dial.mjs](clock/dial.mjs), [clock/landscape.mjs](clock/landscape.mjs) | Weather dial, chart transitions and seasonal illustration |
+| [clock/weather.mjs](clock/weather.mjs), [live.mjs](live.mjs) | Location search, current conditions, historical records and lesson dates |
+| [clock/forecast.mjs](clock/forecast.mjs), [analysis.mjs](analysis.mjs) | Five models, rolling tests and Python examples |
+| [worker/index.mjs](worker/index.mjs) | Validate weather requests, combine simultaneous reads and refresh the private R2 cache |
 
-**Today** combines the last 357 days of the 735-day ERA5 history used by Learn and Models with seven recent days of model history and today’s forecast. The archive ends eight local days ago. Seasonal comparisons use 1991–2020 highs within seven calendar days of the selected date. Returning to a place in the same tab reuses the daily archive for the same coordinates, time zone and date window, and the fixed climate reference for those coordinates and time zone. Current conditions still refresh independently.
-
-**The shared archive** at `weather-api.eeshans.com` serves the production site. A Durable Object per dataset combines simultaneous requests. A new day refreshes the 735-day series with the missing days and 60 days of overlap for revisions. It rebuilds the series after 30 days or when grid or time metadata changes. Older corrections can take until the next rebuild to appear. The 1991–2020 series loads as its chart approaches the viewport and expires after 30 days. Opening Forecast alone makes no archive requests. Live conditions and the outlook remain independent of the archive.
-
-**Accuracy** requests 96 midnight UTC forecast starts in ten or eleven fixed calendar batches, up to five at a time. Complete batches can be reused across consecutive UTC dates. The app keeps the original 31 temperatures for each scored lead. The two 90-day reference products use their own exact date windows. A target date counts only if ERA5 and all 31 members are available at 24, 72 and 168 hours. The daily high check uses complete local dates, so the two 90-day periods can differ by one day.
-
-Leaving Accuracy cancels outstanding browser requests. A shared fetch already in progress can finish for other readers. Returning to a recent place reuses completed GEFS batches and the matching ERA5 data for those exact coordinates and UTC date. Reloading clears this in-memory cache. A new UTC day starts a fresh evaluation using overlapping batches from the shared archive. If the archive is busy, the app stops sending queued requests and shows how many dates matched.
+On the live site the clock requests history from `weather-api.eeshans.com/v1/history`. A Durable Object per dataset combines simultaneous requests. New dates refresh the series with 60 days of overlap. The Worker rebuilds after 30 days or when grid or time metadata changes. Older corrections may take until the next rebuild to appear.
 
 ## Test and prepare a static site
 
@@ -75,6 +55,6 @@ node tools/prepare-site.mjs
 python3 -m http.server 8776 --bind 127.0.0.1 --directory dist
 ```
 
-Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies 16 public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
+Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies 11 public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
 
 A push to `main` runs the [GitHub Actions workflow](.github/workflows/deploy.yml). It tests the app, prepares `dist/` and publishes that directory to GitHub Pages. The Worker has a separate release step. See the [release checklist](docs/release.md) for deployment order, cache diagnostics and browser checks.
