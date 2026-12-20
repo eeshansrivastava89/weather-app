@@ -1,22 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { archive, backtest, bins, describe, fit, mean, regression, sampleMeans, score } from './analysis.mjs'
+import { sampleDays } from './test/series.mjs'
+import { backtest, bins, describe, fit, mean, regression, sampleMeans, score } from './analysis.mjs'
 import { ensembleRows, parseForecast } from './live.mjs'
 
-const csv = readFileSync(new URL('./weather_by_zip_final.csv', import.meta.url), 'utf8')
-const cities = archive(csv),
-  ny = cities['10001']
+const series = sampleDays()
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} ≠ ${b}`)
 
-test('archive contains five ZIPs and one complete leap year per ZIP', () => {
-  assert.equal(Object.keys(cities).length, 5)
-  for (const days of Object.values(cities)) {
-    assert.equal(days.length, 735)
-    assert.equal(days.filter((d) => d.date.startsWith('2024')).length, 366)
+test('backtests reject too little training history and include leap day', () => {
+  assert.throws(() => backtest(series.slice(0, 365), 7, 365), /Insufficient training history/)
+  const throughLeapDay = series.filter((d) => d.date <= '2024-03-01')
+  for (const model of backtest(throughLeapDay, 7, 3)) {
+    assert.deepEqual(
+      model.rows.map((row) => row.date),
+      ['2024-02-28', '2024-02-29', '2024-03-01'],
+    )
   }
-  assert.throws(() => archive(csv.replace(',17.8,', ',,')))
-  assert.throws(() => archive(csv.replace('2023-05-23', '2023-05-24')))
 })
 test('population moments, midrank ties and zero variance', () => {
   const s = describe([1, 2, 2, 3], 2)
@@ -25,8 +24,10 @@ test('population moments, midrank ties and zero variance', () => {
   close(s.rank, 50)
   close(s.z, 0)
   assert.equal(describe([5, 5], 5).z, null)
-  const april = ny.filter((d) => d.date.startsWith('2024-04')).map((d) => d.t)
-  const warm = describe(april, 22.2)
+  const warm = describe(
+    Array.from({ length: 30 }, (_, i) => i),
+    29,
+  )
   assert.equal(warm.below, 29)
   close(warm.rank, (100 * 29.5) / 30)
 })
@@ -71,9 +72,9 @@ test('signed bias, MAE, RMSE and inclusive coverage use the same targets', () =>
 })
 test('changing future values cannot affect any fit or calibration at the cutoff', () => {
   for (const h of [1, 3, 7]) {
-    const base = backtest(ny, h, 30)
+    const base = backtest(series, h, 30)
     const changed = backtest(
-      ny.map((d, i) => (i <= ny.length - 30 - h ? d : { ...d, t: 200 })),
+      series.map((d, i) => (i <= series.length - 30 - h ? d : { ...d, t: 200 })),
       h,
       30,
     )
@@ -88,12 +89,12 @@ test('changing future values cannot affect any fit or calibration at the cutoff'
 })
 test('manual persistence forecast and rolling calibration agree over 365 targets', () => {
   const h = 7
-  const result = backtest(ny, h, 365).find((s) => s.key === 'persistence')
+  const result = backtest(series, h, 365).find((s) => s.key === 'persistence')
   for (const [i, row] of result.rows.entries()) {
-    const origin = ny.length - 365 + i - h
-    close(row.pred, ny[origin].t)
+    const origin = series.length - 365 + i - h
+    close(row.pred, series[origin].t)
     const errors = Array.from({ length: 60 }, (_, k) =>
-      Math.abs(ny[origin - k].t - ny[origin - k - h].t),
+      Math.abs(series[origin - k].t - series[origin - k - h].t),
     ).sort((a, b) => a - b)
     close(row.radius, errors[47])
   }
@@ -126,7 +127,7 @@ test('ensemble uses complete runs, matching dates and interpolated percentiles',
   assert.throws(() => ensembleRows({ time }, time))
 })
 test('higher interval targets never narrow a band or change a point forecast', () => {
-  const tests = [50, 80, 95].map((target) => backtest(ny, 3, 90, target))
+  const tests = [50, 80, 95].map((target) => backtest(series, 3, 90, target))
   for (const [i, model] of tests[0].entries()) {
     for (const [j, row] of model.rows.entries()) {
       const mid = tests[1][i].rows[j],
@@ -136,15 +137,22 @@ test('higher interval targets never narrow a band or change a point forecast', (
     }
   }
 })
-test('all five cities produce finite results across the available horizons', () => {
-  for (const days of Object.values(cities)) {
+test('five models handle seasonal, flat, trending, alternating and spiky series at each horizon', () => {
+  const inputs = [
+    series,
+    sampleDays(() => 0),
+    sampleDays((i) => i / 10),
+    sampleDays((i) => (i % 2 ? 20 : -20)),
+    sampleDays((i) => (i % 31 ? 0 : 50)),
+  ]
+  for (const days of inputs) {
     for (const horizon of [1, 3, 7]) {
       const results = backtest(days, horizon, 365)
       assert.equal(results.length, 5)
       for (const m of results) {
         assert.ok(m.rows.every((row) => Number.isFinite(row.pred) && Number.isFinite(row.radius)))
         assert.ok(m.mae <= m.rmse + 1e-9 && m.coverage >= 0 && m.coverage <= 1)
-        assert.equal(m.rows.at(-1).date, '2025-05-25')
+        assert.equal(m.rows.at(-1).date, days.at(-1).date)
       }
     }
   }
@@ -220,7 +228,7 @@ test('history requests end eight days before the location date and need contiguo
   await assert.rejects(historyFor(p), /Incomplete/)
 })
 test('rolling wheel places January first, renders extreme temperatures and draws 365 spokes', () => {
-  const days = ny
+  const days = series
     .slice(-365)
     .map((d, i) => ({ ...d, low: i === 0 ? -55 : d.low, high: i === 364 ? 49 : d.high }))
   assert.equal(days[wheelOffset(days)].date.slice(5), '01-01')
@@ -230,10 +238,10 @@ test('rolling wheel places January first, renders extreme temperatures and draws
 })
 
 test('one forecast plot overlays all complete member paths, both ranges and eight daily medians', () => {
-  const time = ny.slice(-8).map((d) => d.date)
+  const time = series.slice(-8).map((d) => d.date)
   const daily = { time }
   for (let i = 0; i < 31; i++)
-    daily['temperature_2m_max_member' + i] = ny.slice(-8).map((d) => d.high - i / 10)
+    daily['temperature_2m_max_member' + i] = series.slice(-8).map((d) => d.high - i / 10)
   const days = ensembleRows(daily, time)
   for (const width of [292, 600]) {
     const chart = fan(days, width, (x) => x * 1.8 + 32)

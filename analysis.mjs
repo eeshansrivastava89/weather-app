@@ -1,32 +1,4 @@
 // Internal units are °C, mm and km/h. Calendar arithmetic always uses UTC dates.
-export const cities = {
-  10001: 'New York, NY',
-  60601: 'Chicago, IL',
-  77002: 'Houston, TX',
-  90210: 'Beverly Hills, CA',
-  94105: 'San Francisco, CA',
-}
-
-export function archive(text) {
-  const records = Object.fromEntries(Object.keys(cities).map((zip) => [zip, []]))
-  const [header, ...lines] = text.trim().split(/\r?\n/)
-  if (header !== 'zip_code,time,tavg,tmin,tmax,prcp,snow,wspd') throw Error('Unexpected CSV columns')
-  for (const line of lines) {
-    const [zip, date, t, low, high, rain, , wind] = line.split(',')
-    const values = [t, low, high, rain, wind]
-    if (!records[zip] || values.some((v) => !v?.trim() || !Number.isFinite(+v)))
-      throw Error('Incomplete record')
-    const last = records[zip].at(-1)
-    if (last && Date.parse(date) - Date.parse(last.date) !== 86400000) throw Error('Date gap')
-    records[zip].push({ date, t: +t, low: +low, high: +high, rain: +rain, wind: +wind })
-  }
-  for (const days of Object.values(records)) {
-    if (days.length !== 735 || days[0].date !== '2023-05-22' || days.at(-1).date !== '2025-05-25')
-      throw Error('Expected the full 2023–25 snapshot')
-  }
-  return records
-}
-
 export const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length
 export const sd = (xs) => {
   const m = mean(xs)

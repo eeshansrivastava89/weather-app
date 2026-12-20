@@ -15,7 +15,6 @@ const files = [
   'live.mjs',
   'notebook.mjs',
   'verification.mjs',
-  'weather_by_zip_final.csv',
 ]
 
 for (const name of files) {

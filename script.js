@@ -934,7 +934,7 @@ function methods() {
       <p>Neighbour outcomes must precede the three query days. Earlier matches may overlap each other. The regression includes an intercept. Flat inputs predict the training target mean.</p>
       <p>Intervals add and subtract the nearest-rank percentile (50th, 80th or 95th) of 60 earlier absolute errors available at the cutoff. The tests overlap and use a retrospective snapshot. Rankings depend on the period.</p>
     </details>
-    <p class="note">Weather data from ${openMeteo} (including NOAA and ECMWF) under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The app converts units and computes charts locally. The <a href="weather_by_zip_final.csv" download>historical sample CSV</a> groups daily values by US ZIP. Source — <a href="https://meteostat.net/docs/license">Meteostat</a> and its <a href="https://meteostat.net/docs/providers">data providers</a>.</p>
+    <p class="note">Weather data from ${openMeteo} (including NOAA and ECMWF) under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The app converts units and computes charts locally.</p>
   </article>`
 }
 function render() {

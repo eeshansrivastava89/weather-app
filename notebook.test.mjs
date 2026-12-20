@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { sampleDays } from './test/series.mjs'
 import { spawnSync } from 'node:child_process'
-import { archive, backtest, mean, regression, sd, sampleMeans } from './analysis.mjs'
+import { backtest, mean, regression, sd, sampleMeans } from './analysis.mjs'
 import { lessonErrors, predictionCode, comparisonCode, samplingCode, correlationCode } from './notebook.mjs'
 
-const days = archive(readFileSync(new URL('./weather_by_zip_final.csv', import.meta.url), 'utf8'))['10001']
+const days = sampleDays()
 const rows = days.slice(-365)
 
 test('lesson and model lab score the same 90 one-day forecasts without seeing target temperatures', () => {

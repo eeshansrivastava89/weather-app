@@ -1,6 +1,6 @@
 # Weather, Statistically
 
-A weather app and statistics classroom by [Eeshan Srivastava](https://eeshans.com/).
+[Open the weather app and statistics classroom](https://weather.eeshans.com/) by [Eeshan Srivastava](https://eeshans.com/).
 
 How unusual is today’s high? How often does a forecast range contain the later temperature estimate? Can a fitted model beat yesterday’s temperature? Pick a city or a five-digit US ZIP and explore those questions using the same place across the app.
 
@@ -39,8 +39,6 @@ A US ZIP goes to [Zippopotam.us](https://www.zippopotam.us/). A city query goes 
 
 Weather data come from [Open-Meteo](https://open-meteo.com/en/licence), including NOAA and ECMWF, and the [NOAA GEFS archive via Dynamical.org](https://dynamical.org/catalog/noaa-gefs-forecast-35-day/). The app converts units, aggregates daily values and calculates statistics. See [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) for the Open-Meteo data license and [API terms](https://open-meteo.com/en/terms) for access conditions.
 
-The [historical CSV](weather_by_zip_final.csv) groups daily values from [Meteostat](https://meteostat.net/docs/license) and [its providers](https://meteostat.net/docs/providers) by US ZIP. It covers five locations from May 22, 2023 through May 25, 2025. The original notebooks and CSVs document that earlier work. The live app never substitutes those records when a request fails.
-
 ## How it works
 
 The site uses HTML, CSS, native JavaScript modules and SVG. Each page has a hash route, so opening a lesson or refreshing a chart needs no server-side router.
@@ -62,7 +60,7 @@ Leaving Accuracy cancels unfinished requests. Returning to a recent place reuses
 
 ## Test and prepare a static site
 
-Use a recent Node.js release and Python 3.10 or newer on the development machine. The tests run locally and compare the Python examples with the JavaScript calculations.
+Use a recent Node.js release and Python 3.10 or newer. The tests compare the Python examples with the JavaScript calculations using deterministic, synthetic inputs. These inputs stay out of the website.
 
 ```sh
 node --test *.test.mjs
@@ -70,6 +68,6 @@ node tools/prepare-site.mjs
 python3 -m http.server 8776 --bind 127.0.0.1 --directory dist
 ```
 
-Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies ten public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
+Open the [isolated site preview](http://127.0.0.1:8776/). The preparation script copies nine public files into `dist/` and stops if it encounters unexpected entries. It never deploys. Serve only that directory on a public host. The repository root includes development files and local notes.
 
-See the [release checklist](docs/release.md) for browser checks, provider requirements and hosting details.
+A push to `main` runs the [GitHub Actions workflow](.github/workflows/deploy.yml). It tests the app, prepares `dist/` and publishes that directory to GitHub Pages. See the [release checklist](docs/release.md) for browser checks and hosting details.
