@@ -31,6 +31,12 @@ const conditions = {
 export const condition = (code) => conditions[code] ?? '—'
 async function json(url, signal) {
   const response = await fetch(url, { signal })
+  if (response.status === 429) {
+    const detail = await response.json().catch(() => null)
+    const error = Error('Weather request limit reached.')
+    error.limit = /daily/i.test(detail?.reason ?? '') ? 'daily' : 'temporary'
+    throw error
+  }
   if (!response.ok)
     throw Error(
       response.status === 404 ? 'ZIP code not found.' : 'Weather service returned ' + response.status + '.',
@@ -187,8 +193,16 @@ function reanalysis({ latitude, longitude, timezone }, start_date, end_date, dai
     signal,
   )
 }
-export async function historyFor(point, signal) {
+export async function historyFor(point, signal, recent) {
   const today = point.outlook[0].date
+  if (
+    recent?.archive &&
+    recent.location.latitude === point.latitude &&
+    recent.location.longitude === point.longitude &&
+    recent.timezone === point.timezone &&
+    recent.archive.at(-1)?.date === shiftDate(today, -8)
+  )
+    return recent.archive
   const { daily } = await reanalysis(
     point,
     shiftDate(today, -742),

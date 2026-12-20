@@ -251,3 +251,29 @@ test('one forecast plot overlays all complete member paths, both ranges and eigh
     assert.doesNotMatch(chart, /NaN|undefined|Infinity/)
   }
 })
+
+test('daily archive reuse requires matching coordinates, timezone and local date window', async (t) => {
+  const archive = sampleDays()
+  const location = { latitude: 48.85, longitude: 2.35 }
+  const recent = { archive, location, timezone: 'Europe/Paris' }
+  const tomorrow = shiftDate(archive.at(-1).date, 9)
+  const point = {
+    ...location,
+    timezone: recent.timezone,
+    outlook: [{ date: shiftDate(tomorrow, -1) }],
+  }
+  const request = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ reason: 'Daily API request limit exceeded.' }, { status: 429 }),
+  )
+  assert.equal(await historyFor(point, undefined, recent), archive)
+  assert.equal(request.mock.callCount(), 0)
+  for (const change of [
+    { latitude: 49 },
+    { longitude: 3 },
+    { timezone: 'UTC' },
+    { outlook: [{ date: tomorrow }] },
+  ]) {
+    await assert.rejects(historyFor({ ...point, ...change }, undefined, recent), { limit: 'daily' })
+  }
+  assert.equal(request.mock.callCount(), 4)
+})

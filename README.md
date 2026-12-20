@@ -54,7 +54,7 @@ The site uses HTML, CSS, native JavaScript modules and SVG. Each page has a hash
 | [verification.mjs](verification.mjs) | Archive requests, matching dates and scoring NOAA GEFS ranges |
 | [notebook.mjs](notebook.mjs) | Lesson sequence and Python examples |
 
-**Today** combines 357 daily ERA5 estimates with seven recent days of model history and today’s forecast. Seasonal comparisons use 1991–2020 highs within seven calendar days of the selected date. Learn and Models use a separate 735-day ERA5 archive ending eight local days ago.
+**Today** combines the last 357 days of the 735-day ERA5 history used by Learn and Models with seven recent days of model history and today’s forecast. The archive ends eight local days ago. Seasonal comparisons use 1991–2020 highs within seven calendar days of the selected date. Returning to a place in the same tab reuses the daily archive for the same coordinates, time zone and date window, and the fixed climate reference for those coordinates and time zone. Current conditions still refresh independently.
 
 **Accuracy** requests 96 midnight UTC forecast starts in ten batches, up to five at a time. A target date counts only if ERA5 and all 31 members are available at 24, 72 and 168 hours. The daily high check uses complete local dates, so the two 90-day periods can differ by one day.
 

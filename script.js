@@ -19,7 +19,7 @@ import {
   climateFor,
   nearDate,
   previousRuns,
-} from './live.mjs'
+} from './live.mjs?v=2'
 
 const $ = (selector) => document.querySelector(selector)
 const main = $('#main')
@@ -178,6 +178,8 @@ $('#lookup').onsubmit = async (e) => {
   }
 }
 
+const dailyHistoryLimit =
+  'Open-Meteo’s daily history limit has been reached. Try again tomorrow. Current weather and Forecast are still available.'
 const signalFor = (controller) => AbortSignal.any([controller.signal, AbortSignal.timeout(35000)])
 async function load(next, refresh = false) {
   request?.abort()
@@ -226,19 +228,23 @@ async function load(next, refresh = false) {
     if (page === 'accuracy') audit()
     return
   }
+  const recent = recentPlaces.get(placeKey(place))
   let archive
   try {
-    archive = await historyFor(data, signalFor(controller))
-  } catch {
+    archive = await historyFor(data, signalFor(controller), recent)
+  } catch (cause) {
     if (controller !== request) return
     status = ''
-    error = 'Daily history is unavailable. Current weather and the forecast are still available.'
+    error = cause.limit === 'daily'
+      ? dailyHistoryLimit
+      : 'Daily history is unavailable. Current weather and the forecast are still available.'
     if (page === 'accuracy') audit()
     else render()
     return
   }
   if (controller !== request) return
-  remember(place, archive)
+  if (recent?.timezone === data.timezone && recent.climate) reference = recent.climate
+  remember(place, archive, data.timezone)
   days = archive
   year = recentYear(days, data)
   draws = round = guess = ruleChoice = verified = null
@@ -271,6 +277,8 @@ async function loadClimate() {
     const rows = await climateFor(live, signalFor(current))
     if (request !== current) return
     reference = rows
+    const recent = recentPlaces.get(placeKey(place))
+    if (recent && rows.length) recent.climate = rows
   } catch {
     if (request !== current) return
     reference = 'error'
@@ -309,12 +317,27 @@ function updated() {
   if (!live) return ''
   const [localDate, time] = live.current.time.split('T')
   const when = page === 'forecast' ? dateText(localDate, { month: 'short', day: 'numeric' }) + ' · ' : ''
-  const retry = error && !status ? '<button data-refresh>Retry</button>' : ''
+  const retry = error && error !== dailyHistoryLimit && !status ? '<button data-refresh>Retry</button>' : ''
   return `<div class="updated">${openMeteo} estimate · ${when}${escapeHTML(time)} local ${retry}</div>`
 }
+function currentReading() {
+  const c = live.current
+  const d = live.outlook[0]
+  return `<div class="value">${f(temp(c.temperature_2m))}<span>${unit()}</span><small>Now</small></div>
+  <p>${condition(c.weather_code)} · Feels like ${degree(c.apparent_temperature)}</p>
+  ${summary([
+    ['Today’s low', degree(d.low)],
+    ['High', degree(d.high)],
+    ['Humidity', Number.isFinite(c.relative_humidity_2m) ? c.relative_humidity_2m + '%' : '—'],
+    ['Wind', wind(c.wind_speed_10m)],
+  ])}
+  <p class="note">Recent precipitation · ${rain(c.precipitation)}</p>
+  ${updated()}`
+}
+
 function waiting() {
   main.innerHTML = `<section class="waiting"><h1>${citySelector()}</h1>
-    ${live ? `<div class="value">${degree(live.current.temperature_2m)}</div>${updated()}` : ''}
+    ${live ? `<div id="reading">${currentReading()}</div>` : ''}
     <p role="status">${status || error || 'This location has incomplete daily records.'}</p>
     ${!status && (!live || !error) ? '<button class="btn" data-refresh>Retry</button>' : ''}</section>`
 }
@@ -419,18 +442,8 @@ function pick(i) {
   const extreme = warmer === 0 ? 'warmest' : cooler === 0 ? 'coldest' : null
   const tied = warmer + cooler < monthly.length - 1
   const diff = d.t - mean(monthly.map((r) => r.t))
-  const c = live.current
   $('#reading').innerHTML = today
-    ? `<div class="value">${f(temp(c.temperature_2m))}<span>${unit()}</span><small>Now</small></div>
-  <p>${condition(c.weather_code)} · Feels like ${degree(c.apparent_temperature)}</p>
-  ${summary([
-    ['Today’s low', degree(d.low)],
-    ['High', degree(d.high)],
-    ['Humidity', Number.isFinite(c.relative_humidity_2m) ? c.relative_humidity_2m + '%' : '—'],
-    ['Wind', wind(c.wind_speed_10m)],
-  ])}
-  <p class="note">Recent precipitation · ${rain(c.precipitation)}</p>
-  ${updated()}`
+    ? currentReading()
     : `<div class="value">${f(temp(d.t))}<span>${unit()}</span><small>Daily mean</small></div>
     <p>${
       extreme
@@ -971,7 +984,7 @@ function render() {
   )
     pages[page]()
   else waiting()
-  if (error && live && !$('.waiting') && !['methods', 'accuracy'].includes(page))
+  if (error && error !== dailyHistoryLimit && live && !$('.waiting') && !['methods', 'accuracy'].includes(page))
     main.insertAdjacentHTML('afterbegin', '<p role="alert">' + error + '</p>')
   document.title =
     ($('nav [aria-current]')?.textContent ?? 'Methods') + ' · Weather, Statistically · Eeshan Srivastava'
@@ -1153,9 +1166,11 @@ function audit() {
       head +
       (verificationError
         ? '<p>Archived forecasts unavailable. <button class="link" id="retryAudit">Retry</button></p>'
-        : !days && !status
-          ? '<p>Daily estimates unavailable. <button data-refresh class="link">Retry daily data</button></p>'
-          : '<p>Matching forecast hours with historical estimates…</p>')
+        : error === dailyHistoryLimit
+          ? `<p>${dailyHistoryLimit}</p>`
+          : !days && !status
+            ? '<p>Daily estimates unavailable. <button data-refresh class="link">Retry daily data</button></p>'
+            : '<p>Matching forecast hours with historical estimates…</p>')
     checkGFS()
     return
   }
@@ -1183,7 +1198,7 @@ function audit() {
   <table><thead><tr><th>Date</th><th>ERA5</th><th>24 h</th><th>72 h</th><th>168 h</th></tr></thead><tbody>${verified.map((r) => `<tr><td>${r.date}</td><td>${degree(r.actual)}</td>${r.predictions.map((x) => '<td>' + degree(x) + '</td>').join('')}</tr>`).join('')}</tbody></table></div></details>`
 }
 
-function remember(location, archive) {
+function remember(location, archive, timezone) {
   const key = placeKey(location)
   const monthly = new Map()
   for (const d of archive) {
@@ -1193,7 +1208,11 @@ function remember(location, archive) {
   }
   const previous = recentPlaces.get(key)
   recentPlaces.delete(key)
-  recentPlaces.set(key, { ...previous, location, monthly })
+  recentPlaces.set(key, {
+    location, monthly, archive, timezone,
+    climate: previous?.timezone === timezone ? previous.climate : undefined,
+    evaluation: previous?.evaluation,
+  })
   if (recentPlaces.size > 6) recentPlaces.delete(recentPlaces.keys().next().value)
 }
 function cityGrid() {
