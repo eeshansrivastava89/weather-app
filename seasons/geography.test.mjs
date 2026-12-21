@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { region, classify, coverURL, sampler, view } from './geography.mjs'
 import { project } from './projection.mjs'
+import { projectRidges } from './atlas.mjs'
 import { skyline, metres, localHeight } from './terrain.mjs'
 import { polygons } from './vector.mjs'
 
@@ -82,6 +83,23 @@ test('camera puts a substantial shoreline in front and ignores a pond', () => {
   assert.equal(view((x, y) => (y < 0 ? 80 : 10)).bearing, 180)
   assert.equal(view((x, y) => (x * x + y * y < 500 ? 80 : 10)).bearing, 90)
 })
+test('all ridges use one vertical scale, preserving flats, saddles and peak order', () => {
+  const terrain = [
+    [0, 0.01, 0],
+    [0.05, 0.1, 0.05],
+    [0.25, 0.2, 0.25],
+  ]
+  for (const limit of [105, 134]) {
+    const [near, mid, far] = projectRidges(terrain, limit)
+    assert.equal(near[0], 0)
+    assert.equal(far[0], limit)
+    assert.equal(far[1], mid[1] * 2)
+    assert.equal(mid[1], mid[0] * 2)
+    assert.ok(near[1] < mid[0])
+  }
+  assert.deepEqual(projectRidges([[0, 0]], 105), [[0, 0]])
+  assert.ok(projectRidges([[0.001]], 105)[0][0] < 2)
+})
 test('terrain angles track the camera and eliminate false peaks in sea-level data', () => {
   assert.equal(metres(127, 255, 128), -0.5)
   assert.equal(metres(128, 253, 0), 253)
@@ -91,8 +109,8 @@ test('terrain angles track the camera and eliminate false peaks in sea-level dat
   const hill = (x, y) => (x > 3500 && Math.abs(y) < 500 ? 850 : 0)
   const east = skyline(hill, 90),
     west = skyline(hill, 270)
-  assert.ok(east[0][72] > 0.2)
-  assert.ok(west.flat().every((x) => x === 0))
+  assert.ok(east.terrain[0][72] > 0.2)
+  assert.ok(west.terrain.flat().every((x) => x === 0))
   assert.equal(
     skyline(() => null, 90),
     null,
@@ -101,6 +119,10 @@ test('terrain angles track the camera and eliminate false peaks in sea-level dat
 test('a half-built grid yields half coverage, stable coastlines and no roofs on water', () => {
   const map = {
     sample: (x) => (x < 0 ? 81 : 266),
+    ground: {
+      paths: {},
+      buildings: [-300, 300].map(x => ({rings:[[x,0,x+30,0,x+30,30,x,30]],height:30,base:0})),
+    },
     offsetX: 1,
     offsetY: 1,
     range: 1800,

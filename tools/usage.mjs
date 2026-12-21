@@ -51,7 +51,7 @@ export function aggregates(data) {
 
 export function cacheReport(rows) {
   return Object.fromEntries(
-    ['current', 'recent', 'power', 'landscape']
+    ['current', 'recent', 'power', 'landscape', 'air']
       .filter((k) => rows.has(k))
       .map((k) => {
         const row = rows.get(k)
@@ -106,6 +106,9 @@ function report(day) {
     process.exitCode = 1
     return
   }
+  // Older events lack this field. Including it in the shared query can
+  // silently remove pre-release requests from every upstream counter.
+  const stations = routes.has('air') ? read(['stationCalls']).get('total')?.stationCalls : 0
   console.table(cacheReport(routes))
   console.log('Distinct locations (estimate)  ' + upstream.locationId)
   console.log(
@@ -122,6 +125,8 @@ function report(day) {
       upstream.nasaCalls +
       ' attempts · map and asset fetches  ' +
       upstream.mapCalls +
+      ' · station calls  ' +
+      (stations ?? 'unavailable') +
       ' · upstream 429s  ' +
       upstream.upstream429,
   )

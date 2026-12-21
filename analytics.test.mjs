@@ -13,7 +13,7 @@ const dataset = {
 
 // Run the loader in a fake browser. No network requests or real analytics events.
 function browser(hostname) {
-  const location = { hostname, pathname: '/' }
+  const location = { hostname, pathname: '/sensitive', search: '?zip=01234' }
   const window = { location }
   const scripts = []
   class Element {}
@@ -31,7 +31,7 @@ function browser(hostname) {
     target.closest = () => (dataset ? { dataset } : null)
     document.click({ target })
   }
-  return { scripts, posthog: window.posthog, click }
+  return { scripts, posthog: window.posthog, click, capture: window.weatherCapture }
 }
 
 test('analytics stays off outside the exact production hostname', () => {
@@ -52,11 +52,80 @@ test('portfolio proxy loads once and queues tagged clicks with source path and p
   assert.equal(config.capture_pageview, true)
   assert.equal(config.person_profiles, 'always')
   click(null)
-  click({ phEvent: 'nav_clicked', phTarget: 'forecast', phPlacement: 'header', unrelated: 'ignored' })
+  click({ phEvent: 'nav_clicked', phTarget: 'portfolio', phPlacement: 'header', unrelated: 'ignored' })
   assert.equal(posthog.length, 1)
   const [method, event, props, options] = posthog[0]
   assert.equal(method, 'capture')
   assert.equal(event, 'nav_clicked')
-  assert.deepEqual({ ...props }, { source_path: '/', target: 'forecast', placement: 'header' })
+  assert.deepEqual({ ...props }, { source_path: '/', target: 'portfolio', placement: 'header' })
   assert.equal(options.send_instantly, true)
+})
+
+test('only recognized event and field combinations enter the SDK queue', () => {
+  const { click, capture, posthog } = browser('weather.eeshans.com')
+  click({ phEvent: 'nav_clicked', phPlacement: 'footer', phTarget: 'Delhi' })
+  click({ phEvent: 'season_compared', phSeparation: '180_plus' })
+  capture('date_examined', { input: '01234' })
+  capture('experience_error', { category: 'private exception' })
+  capture('other_event', {})
+  capture('constructor', {})
+  capture('print_viewed', { url: '?zip=01234', city: 'Delhi' })
+  assert.equal(posthog.length, 1)
+  assert.equal(posthog[0][1], 'print_viewed')
+  assert.deepEqual({ ...posthog[0][2] }, {})
+})
+
+test('PostHog output strips automatic URLs, referrers, nested user data and unexpected events', () => {
+  const { posthog } = browser('weather.eeshans.com')
+  const config = posthog._i[0][1]
+  for (const key of [
+    'autocapture',
+    'rageclick',
+    'capture_pageleave',
+    'capture_performance',
+    'save_campaign_params',
+    'save_referrer',
+  ])
+    assert.equal(config[key], false)
+  for (const key of [
+    'disable_session_recording',
+    'disable_surveys',
+    'disable_external_dependency_loading',
+    'advanced_disable_flags',
+  ])
+    assert.equal(config[key], true)
+  const leak = 'https://weather.eeshans.com/?zip=01234&city=Delhi#2026-01-14'
+  const sample = {
+    properties: {
+      $current_url: leak,
+      $referrer: leak,
+      $session_entry_url: leak,
+      $set: { name: leak },
+      $set_once: { $initial_current_url: leak },
+      $pathname: leak,
+      $host: leak,
+      $elements: [{ text: leak }],
+      input: 'dial',
+      secret: leak,
+      token: 'project',
+      distinct_id: 'anon',
+      $session_id: 'opaque',
+    },
+    $set: { private: leak },
+    $set_once: { url: leak },
+    extra: leak,
+  }
+  for (const name of ['$pageview', 'date_examined']) {
+    const result = config.before_send({ ...sample, event: name })
+    assert.ok(!/01234|Delhi|2026-01-14/.test(JSON.stringify(result)))
+    assert.equal(result.properties.$current_url, 'https://weather.eeshans.com/')
+    assert.equal(result.properties.$host, 'weather.eeshans.com')
+    assert.equal(result.properties.$geoip_disable, true)
+    assert.equal(result.properties.$session_id, 'opaque')
+    assert.equal(result.properties.distinct_id, 'anon')
+    assert.equal(result.properties.token, 'project')
+    assert.equal(result.properties.input, name === '$pageview' ? undefined : 'dial')
+  }
+  for (const event of ['$autocapture', '$snapshot', '$exception', 'unknown', 'location_explored'])
+    assert.equal(config.before_send({ ...sample, event }), null)
 })

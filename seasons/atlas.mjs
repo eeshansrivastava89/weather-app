@@ -1,88 +1,236 @@
+import { streetDepth, transmission } from './air.mjs'
+import { projectBuilding } from './buildings.mjs'
+import { traceGround } from './ground.mjs'
+import { identity } from './identity.mjs'
 import { landmark } from './landmarks.mjs'
-import { mix, random } from './studio.mjs'
+import { mix, random, emerge } from './studio.mjs'
 import { horizon } from './projection.mjs'
 import { palm, branches } from './vegetation.mjs'
 
-// Each ridge is a measured elevation profile. Vary the facet shading with
-// slope instead of inventing a range over flat country.
-function ridges(g, p, s, top) {
-  const { line, polygon } = g
-  if (!s.terrain) return
-  for (let j = 2; j >= 0; j--) {
-    const angles = s.terrain[j]
-    const r = random(s.seed + j)
-    const col = mix(p.mid, p.horizon, 0.12 + 0.22 * j)
-    const ridge = []
-    for (let x = 0; x <= 400; x++) {
-      const k = (x * (angles.length - 1)) / 400,
-        i = Math.min(angles.length - 2, Math.floor(k)),
-        t = k - i
-      const angle = angles[i] * (1 - t) + angles[i + 1] * t
-      const rise = Math.min(115, 40 * Math.log1p(Math.max(0, angle) * 25))
-      const y = top - 2 - j * 3 - rise - r() * 1.4
-      ridge.push(y)
-      line(x, top + 1, x, y, col, 1.5)
-    }
-    if (s.snow > 0.025) {
-      const cap = []
-      for (let x = 0; x <= 400; x++) cap.push(x, ridge[x])
-      for (let x = 400; x >= 0; x--) {
-        const cover = 0.2 + 0.12 * Math.sin(x * 0.09) + 0.07 * Math.cos(x * 0.31) + r() * 0.13
-        cap.push(x, ridge[x] + (top - ridge[x]) * s.snow * cover)
-      }
-      polygon(cap, mix(col, p.dark ? '#a4b7dc' : '#fffdf4', Math.min(1, s.snow * 2)))
-    }
-    // Join neighboring samples into sloping facets, clipped by the ridge.
-    for (let i = 0; i < 400;) {
-      const j = Math.min(400, i + 5 + Math.floor(r() * 14))
-      const fall = (ridge[i] - ridge[j]) * 0.9 + (r() - 0.5) * 8
-      const edge = []
-      for (let x = i; x <= j; x++) edge.push(x, ridge[x])
-      const foot = ridge[i] + (top - ridge[i]) * (0.55 + r() * 0.45)
-      polygon([...edge, j + fall, foot, i + fall * 0.45, top], (fall < 0 ? p.stone : p.ink) + '1a')
-      i = j
-    }
-  }
+export const ridgeLimit = 134
+
+// One vertical scale for the whole view. Compress steep scenes as a unit so
+// a distant peak never loses its prominence relative to a nearer saddle.
+export function projectRidges(terrain, limit) {
+  let peak = 0
+  for (const band of terrain) peak = Math.max(peak, ...band)
+  const scale = Math.min(1120, limit / Math.max(peak, 0.001))
+  return terrain.map((band) => band.map((angle) => Math.max(0, angle) * scale))
 }
 
-function facade(g, p, s, obj) {
-  const { line, rect, polygon } = g
+// The optical model is linear in light. Lift midtones for the small print,
+// keeping the distance ordering and the source reading unchanged.
+function contrast(air, distance, rise) {
+  return air ? Math.pow(transmission(air, distance, rise), rise == null ? 0.27 : 0.4) : 1
+}
+
+// Attenuate the completed artwork including snow, with the distance of the
+// winning terrain sample in each sightline. Blend adjacent samples to avoid
+// seams at steep cliffs. A separate valley wash stays below the high slopes.
+function mountainAir({ c, rect, grad }, p, s, band, high, top) {
+  const distances = s.distances?.[band]
+  if (!s.air || !distances) return
+  const veil = c.createLinearGradient(0, 0, 400, 0)
+  const opacity = distances.map((d, i) => (d ? 1 - contrast(s.air, d, s.rises[band][i]) : null))
+  let valley = 0,
+    n = 0
+  for (let i = 0; i < distances.length; i++) {
+    if (!distances[i]) continue
+    valley += 1 - contrast(s.air, distances[i])
+    n++
+    if (i % 4 !== 0 && distances[i - 1] && distances[i + 1]) continue
+    const near = opacity.slice(Math.max(0, i - 3), i + 4).filter((x) => x != null)
+    const a = near.reduce((sum, x) => sum + x, 0) / near.length
+    veil.addColorStop(
+      i / (distances.length - 1),
+      p.air +
+        Math.round(228 * a)
+          .toString(16)
+          .padStart(2, '0'),
+    )
+  }
+  if (!n) return
+  c.globalAlpha = 1
+  rect(0, top - high - 1, 400, high + 2, veil)
+  c.globalAlpha = (valley / n) * 0.6
+  rect(0, top - high, 400, high + 1, grad(top - high, top, p.air + '00', p.air))
+}
+
+function ridges(g, p, s, top, limit, assembly) {
+  if (!s.terrain) return
+  const { c, polygon, rect, grad } = g
+  const bands = projectRidges(s.terrain, limit)
+  const haze = p.air ?? mix(p.horizon, p.foam, p.dark ? 0.17 : 0.35)
+  const rock = mix(p.mid, p.ink, 0.52)
+  for (let j = bands.length - 1; j >= 0; j--) {
+    const heights = bands[j]
+    const high = Math.max(...heights)
+    if (high < 0.5) continue
+    c.save()
+    const lift = emerge(assembly, (bands.length - 1 - j) * 0.09, 0.62)
+    // The opposite edge stays anchored so the ridge always spans the view.
+    const anchor = j % 2 ? 0 : 400
+    c.translate(anchor, top)
+    c.scale(1 + (1 - lift) ** 2 * 0.36, Math.max(0.001, lift))
+    c.translate(-anchor, -top)
+    const dx = 400 / (heights.length - 1)
+    const col = mix(rock, p.far, 0.09 + 0.32 * j)
+    const crest = []
+    for (let i = 0; i < heights.length; i++) crest.push(i * dx, top - heights[i])
+    polygon([...crest, 400, top + 1, 0, top + 1], grad(top - high, top, col, mix(col, haze, 0.42)))
+    c.save()
+    c.clip()
+    const r = random(s.seed + j)
+    // Compare the model to metres above town, never to pixel height.
+    // Interpolate down each face and clip the wash to the measured crest.
+    const snow = s.mountainSnow
+    if (snow?.trace != null) {
+      const white = p.dark ? '#acbdd9' : '#fffdf4'
+      for (const level of [snow.trace, snow.cover]) {
+        if (level == null) continue
+        const cap = [...crest]
+        for (let i = heights.length - 1; i >= 0; i--) {
+          const rise = s.rises[j][i]
+          const fraction = rise > level ? 1 - level / rise : 0
+          cap.push(i * dx, top - heights[i] * (1 - fraction))
+        }
+        polygon(cap, white + 'a0')
+      }
+    }
+    const light = mix(p.dark ? '#b9bdd9' : p.stone, '#ffffff', s.snow)
+    const side = p.right > 0 ? -1 : 1
+    for (let pass = 0; pass < 4; pass++) {
+      const wash = [0, top]
+      const depth = high * (0.04 + pass * 0.135)
+      for (let i = 0; i < heights.length; i++) {
+        const shift = Math.min(heights.length - 1, i - side * (2 + pass * 2))
+        const h = heights[Math.max(0, shift)]
+        const fold = Math.sin(i * 0.53 + pass) * 3 + Math.cos(i * 0.24) * 4 + r() * 4
+        wash.push(i * dx, top - h + depth + fold)
+      }
+      polygon([...wash, 400, top], p.ink + '28')
+    }
+    // A narrowing face descends from each sun-facing slope.
+    for (let i = 1; i < heights.length; i++) {
+      const rise = side * (heights[i] - heights[i - 1])
+      if (rise <= 0) continue
+      const summit = side > 0 ? i : i - 1
+      const x = summit * dx,
+        y = top - heights[summit]
+      const drop = heights[summit] * (0.12 + r() * 0.31)
+      const lean = side * drop * (0.53 + 0.28 * Math.sin(i * 0.22))
+      c.globalAlpha = Math.min(0.4, rise * 0.07) * (0.3 + 0.7 * p.direct)
+      polygon([x - side * dx, y + rise, x, y, x - lean * 0.3, y + drop * 0.45, x - lean, y + drop], light)
+    }
+    mountainAir(g, p, s, j, high, top)
+    c.restore()
+    c.restore()
+  }
+  // Valley haze separates the buildings from the foot of the mountains.
+  const depth = Math.min(38, Math.max(...bands.flat()) * 0.55)
+  if (depth > 1) rect(0, top - depth, 400, depth, grad(top - depth, top, haze + '00', haze + '80'))
+}
+
+// Reuse geometry on every date. Canvas paths stay outside the saved scene.
+const outlines = new WeakMap()
+function building(g, p, s, obj, map, focal) {
+  const { c, polygon, line } = g
+  const { x, y, h, index, seed } = obj
+  const plan = map.ground.buildings[index]
+  let shape = outlines.get(plan)
+  if (!shape) {
+    shape = projectBuilding(plan, map.bearing, map.range)
+    const roof = new Path2D()
+    for (const ring of shape.rings) {
+      roof.moveTo(ring[0], ring[1])
+      for (let i = 2; i < ring.length; i += 2) roof.lineTo(ring[i], ring[i + 1])
+      roof.closePath()
+    }
+    shape.roof = roof
+    outlines.set(plan, shape)
+  }
+  const r = random(seed)
+  const tall = h > 16,
+    industrial = plan.zone === 53
+  const cool = tall || industrial || plan.zone === 52
+  const tint = plan.color || (cool ? p.foam : plan.zone === 54 ? '#d8a15e' : '#cc7044')
+  const stone = mix(p.stone, tint, p.dark ? 0.08 : 0.12 + r() * 0.32)
+  const lit = mix(stone, p.mid, focal ? 0.02 : (p.dark ? 0.42 : 0.09) + r() * 0.4)
+  const shade = mix(p.mid, p.ink, focal ? 0.87 : 0.32 + r() * 0.56)
+  const tile = !cool && !p.dark ? mix(lit, tint, 0.52 * r()) : lit
+  const cap = mix(mix(tile, p.stone, r() * 0.68), p.dark ? '#a5afd1' : '#fff9ed', s.snow)
+  const wall = h - shape.base
+  c.save()
+  c.translate(x, y - h)
+  if (!plan.base && p.direct > 0) {
+    c.save()
+    const reach = Math.min(h, 14)
+    c.globalAlpha *= p.direct
+    c.translate(p.shadow.x * reach, h + p.shadow.y * reach)
+    c.fillStyle = p.ink + '57'
+    c.fill(shape.roof, 'evenodd')
+    c.restore()
+  }
+  // Batch panes per facade. Their positions and the seeded night pattern
+  // survive date changes. Colors and light direction still follow the frame.
+  const key = p.dark ? 'nightFaces' : 'dayFaces'
+  shape[key] ??= shape.faces.map(([a, b, d, e]) => {
+    const span = d - a
+    const face = { a, b, d, e }
+    if (span < 1.25 || wall < 2) return face
+    const cols = industrial || (cool && span < 5) ? 1 : Math.min(8, Math.ceil(span / 2.6))
+    for (let j = 1.3; j < wall - 0.5; j += tall ? 2.4 : 3) {
+      const group = p.dark && r() > 0.63 ? 'lit' : 'unlit'
+      const panes = (face[group] ??= new Path2D())
+      for (let k = 0; k < cols; k++) {
+        const from = (k + 0.15) / cols,
+          to = (k + 0.82) / cols
+        panes.moveTo(a + span * from, b + j + (e - b) * from)
+        panes.lineTo(a + span * to, b + j + (e - b) * to)
+      }
+    }
+    return face
+  })
+  for (const face of shape[key]) {
+    const { a, b, d, e } = face
+    const light = p.right > 0 ? e < b : e >= b
+    polygon([a, b, d, e, d, e + wall, a, b + wall], light ? lit : shade)
+    if (!face.unlit && !face.lit) continue
+    c.lineWidth = tall ? 0.84 : 0.74
+    if (face.unlit) {
+      c.strokeStyle = light ? p.ink + '90' : p.stone + '78'
+      c.stroke(face.unlit)
+    }
+    if (face.lit) {
+      c.strokeStyle = '#ffda92'
+      c.stroke(face.lit)
+    }
+    if (tall) line(a, b, a, b + wall, p.stone + '96', 0.45)
+  }
+  c.fillStyle = cap
+  c.fill(shape.roof, 'evenodd')
+  c.strokeStyle = focal ? (p.dark ? '#ffce83' : p.foam) : p.stone + 'bf'
+  c.lineWidth = focal ? 0.92 : 0.34
+  c.stroke(shape.roof)
+  c.restore()
+}
+
+// Unmapped built land is a quieter band of roof texture. It carries no
+// invented footprint, floor count or architectural detail.
+function roofs(g, p, s, obj) {
+  const { rect, polygon } = g
   const { x, y, w, h, seed } = obj
   const r = random(seed)
-  const side = mix(p.mid, p.ink, 0.42 + r() * 0.54),
-    sunlit = mix(p.stone, p.mid, (p.dark ? 0.45 : 0) + r() * 0.56)
-  const snow = mix(p.stone, p.dark ? '#8d92b8' : '#fff9ed', s.snow)
-  if (obj.kind === 'roof') {
-    rect(x, y - h, w, h, mix(p.mid, p.stone, r() * 0.45))
-    rect(x, y - h, w, 1.3, snow + 'c0')
-    rect(x + w * 0.64, y - h, w * 0.36, h, side + '80')
-    return
-  }
-  const l = x - w * 0.5,
-    t = y - h,
-    split = l + w * 0.66
-  polygon([l, y, x + w * 0.5, y, x + w * 1.35, y + 2, x, y + 2], p.ink + '66')
-  rect(l, t, w, h, side)
-  rect(l, t, w * 0.65, h, sunlit)
-  polygon([l, t, l + w * 0.27, t - 1, l + w, t - 1, split, t], snow)
-  if (h > 18) {
-    if (r() > 0.54) rect(x - w * 0.18, t - 2, w * 0.45, 3, side)
-    const glass = r() < 0.48
-    for (let j = t + 2; j < y - 1; j += glass ? 2.4 : 3.2) {
-      const lit = p.dark && r() > 0.59
-      if (glass) rect(l + 0.4, j, w * 0.56, 1, lit ? '#ffdc8e' : side)
-      else for (let k = l + 0.6; k < split - 1; k += 2) rect(k, j, 1.15, 1.5, lit ? '#ffe4a0' : side)
-      if (r() > 0.55) rect(split + 0.45, j, w * 0.2, 1, p.stone + 'ab')
-    }
-    line(l, t, l, y, p.stone, 0.55)
-  } else if (h > 5) {
-    rect(l + 1, y - 3, 1.5, 3, side)
-    if (w > 6 && !s.dry)
-      polygon(
-        [l - 0.8, t, l + w * 0.44, t - w * 0.28, l + w + 0.5, t],
-        mix(mix(p.mid, '#b2492d', r() * 0.67), snow, s.snow),
-      )
-  }
+  const side = mix(p.mid, p.ink, 0.34 + r() * 0.42)
+  const stone = mix(p.stone, p.mid, (p.dark ? 0.53 : 0.2) + r() * 0.32)
+  const cap = mix(stone, p.dark ? '#a5afd1' : '#fff9ed', s.snow)
+  const l = x - w / 2,
+    top = y - h
+  const width = w * (0.5 + r() * 0.33)
+  rect(l, top, w, h, side)
+  rect(l, top, width, h, stone)
+  if (h > 3.6) rect(l, top + h * 0.46, width, 0.7, p.dark && r() > 0.67 ? '#ffdba3' : side + '87')
+  polygon([l, top, l + w * 0.22, top - 0.85, l + w, top - 0.85, l + width, top + 0.45], cap)
 }
 
 function woodland(g, p, s, obj, leaf) {
@@ -93,6 +241,7 @@ function woodland(g, p, s, obj, leaf) {
   if (kind === 'tree') {
     const color = mix(mix(leaf, p.ink, r() * 0.7), p.foam, s.snow * 0.4)
     const size = h * k
+    if (p.direct > 0.15) line(x, y, x + p.shadow.x * size, y + p.shadow.y * size, p.ink + '45', size * 0.21)
     line(x, y, x, y - size * 0.8, p.ink, 0.85)
     if (!s.tropical && !s.dry && r() < 0.45) {
       for (let j = 0; j < 3; j++) {
@@ -105,7 +254,7 @@ function woodland(g, p, s, obj, leaf) {
     } else {
       const radius = size * (0.18 + 0.23 * Math.max(s.bud, s.autumn))
       dot(x, y - size * 0.57, radius, radius * 1.12, color)
-      dot(x - radius * 0.28, y - size * 0.78, radius * 0.68, radius * 0.6, mix(color, p.stone, 0.28))
+      dot(x + radius * p.right * 0.4, y - size * 0.78, radius * 0.68, radius * 0.6, mix(color, p.stone, 0.28))
     }
   } else if (kind === 'crop') {
     for (let j = 0; j < 4; j++) line(x + j * 2, y, x + 5 + j * 2, y - 3, p.ink + '63', 0.75)
@@ -114,15 +263,107 @@ function woodland(g, p, s, obj, leaf) {
   }
 }
 
-export function atlas(g, p, s, bottom) {
+// Compile the saved metre paths once per view. Color and light vary by date.
+const pathsFor = new WeakMap()
+function streets(g, p, map, sea) {
+  if (!map.ground) return
+  let paths = pathsFor.get(map)
+  if (!paths) {
+    paths = {}
+    // Rank corridors by their length inside the print. Dense side streets
+    // should never outweigh a river or viaduct by sheer segment count.
+    let path, prevX, prevY, current
+    const lengths = {}
+    traceGround(
+      map,
+      (kind) => {
+        current = kind
+        lengths[kind] = 0
+        path = paths[kind] = new Path2D()
+      },
+      (x, y, first) => {
+        if (first) path.moveTo(x, y)
+        else {
+          path.lineTo(x, y)
+          if (x >= 0 && x <= 400 && y >= horizon && y <= 72)
+            lengths[current] += Math.min(80, Math.hypot(x - prevX, y - prevY))
+        }
+        prevX = x
+        prevY = y
+      },
+    )
+    const weights = { river: 3, bridge: 4, rail: 1, avenue: 0.24 }
+    paths.primary = Object.keys(weights)
+      .filter((k) => lengths[k] > 45)
+      .sort((a, b) => weights[b] * lengths[b] - weights[a] * lengths[a])[0]
+    pathsFor.set(map, paths)
+  }
+  const { c } = g
+  c.save()
+  c.beginPath()
+  c.rect(0, horizon, 400, 120)
+  c.clip()
+  c.lineJoin = c.lineCap = 'round'
+  function stroke(kind, width, color) {
+    if (!paths[kind]) return
+    c.strokeStyle = color
+    c.lineWidth = width
+    c.stroke(paths[kind])
+  }
+  const light = p.dark ? '#ffbe6a' : mix(p.stone, p.mid, 0.27)
+  if (paths.primary) stroke(paths.primary, paths.primary === 'river' ? 5 : 3.2, p.ink + '98')
+  stroke('street', 0.64, p.ink + '75')
+  stroke('road', 1.45, p.ink + 'a0')
+  stroke('avenue', 2.1, p.ink + 'b5')
+  stroke('road', 0.75, light + 'c9')
+  stroke('avenue', paths.primary === 'avenue' ? 1.65 : 1.1, light)
+  stroke('stream', 1.1, sea)
+  stroke('river', paths.primary === 'river' ? 4 : 2.5, sea)
+  stroke('river', 0.65, p.foam + '91')
+  stroke('rail', 1.45, p.ink + 'da')
+  c.setLineDash([0.5, 1.45])
+  stroke('rail', 1.7, p.stone + 'a0')
+  c.setLineDash([])
+  stroke('bridge', 2.65, p.ink)
+  stroke('bridge', 1.35, light)
+  c.setLineDash([0.5, 4])
+  stroke('bridge', 1.8, p.dark ? '#ffe6ad' : p.foam)
+  c.restore()
+}
+
+// The surface geometry never changes as the hand moves. Paint each land
+// class once per frame instead of changing fillStyle on every scanline run.
+const surfaces = new WeakMap()
+function groundCover(c, map, tones) {
+  let paths = surfaces.get(map)
+  if (!paths) {
+    const byCode = new Map()
+    for (const [x, y, w, code] of map.runs) {
+      if (!byCode.has(code)) byCode.set(code, new Path2D())
+      byCode.get(code).rect(x, y, w, 1.12)
+    }
+    paths = [...byCode]
+    surfaces.set(map, paths)
+  }
+  for (const [code, path] of paths) {
+    c.fillStyle = tones[code] ?? tones[0]
+    c.fill(path)
+  }
+}
+
+export function atlas(g, p, s, bottom, headroom, assembly = 1) {
   const { line, rect, grad, c } = g
   const map = s.map
   const top = map || s.city !== 'auto' ? horizon : -4
   const aspect = c.getTransform().a / c.getTransform().d
-  ridges(g, p, s, top)
-  if (s.city === 'rio') landmark(g, p, s.city, aspect)
+  // Keep the central peaks below the dial on phones. All distances
+  // still use the same scale, including the foothills.
+  const limit = headroom == null ? ridgeLimit : Math.max(52, Math.min(105, headroom + top))
+  ridges(g, p, s, top, limit, assembly)
   if (map?.distant) {
     const { blocks, km } = map.distant
+    c.save()
+    c.globalAlpha = contrast(s.air, km * 1000)
     // A light band of atmospheric perspective separates the distant towers
     // from the roofs at the far edge of the neighborhood.
     const fade = Math.min(1, km / 35)
@@ -132,8 +373,8 @@ export function atlas(g, p, s, bottom) {
     const light = mix(p.dark ? '#ffcd8c' : p.stone, haze, p.dark ? 0.2 + 0.58 * fade : 0.65)
     const r = random(s.seed + 129)
     for (const { x, w, h } of blocks) {
-      const center = aspect > 1.2 ? x - 69 : x
-      const rise = h * (1 + Math.min(0.44, km * 0.04))
+      const center = x
+      const rise = h * (1 + Math.min(0.44, km * 0.04)) * emerge(assembly, 0.14 + x / 1800, 0.51)
       const roof = top - rise
       rect(center - w / 2, roof, w, rise, haze)
       rect(center - w / 2, roof, w * 0.27, rise, p.horizon + '51')
@@ -145,6 +386,7 @@ export function atlas(g, p, s, bottom) {
       }
     }
     rect(0, top - 12, 400, 13, grad(top - 12, top, bank + '00', bank + '88'))
+    c.restore()
   }
   const dry = mix(p.stone, p.mid, 0.39)
   const leaf = mix(
@@ -154,58 +396,131 @@ export function atlas(g, p, s, bottom) {
   )
   const soil = mix(dry, leaf, s.dry ? 0.14 : 0.52)
   rect(0, top, 400, bottom - top, grad(top, bottom, soil, p.ink))
-  if (!map) {
-    if (s.city !== 'rio') landmark(g, p, s.city, aspect)
-    return
-  }
+  if (!map) return
+  const { sites, peaks, replaced, reflections } = identity(s)
+  // Keep dark water distinct from unlit roofs and the banks beside them.
+  const sea = p.dark ? mix(p.sea, '#348aa4', 0.34) : p.sea
   const tones = {
     0: soil,
     10: leaf,
     20: dry,
     30: mix(leaf, p.stone, 0.43),
+    31: mix(leaf, p.stone, 0.26),
     40: mix(leaf, p.stone, 0.67),
     50: mix(p.mid, p.stone, 0.28),
+    51: mix(p.mid, p.stone, 0.36),
+    52: mix(p.mid, p.sun, 0.3),
+    53: mix(p.mid, p.ink, 0.35),
+    54: mix(p.stone, p.leaf, 0.55),
     60: dry,
     70: p.foam,
-    80: p.sea,
+    80: sea,
     90: mix(p.sea, leaf, 0.55),
     95: leaf,
     100: dry,
   }
-  for (const [x, y, w, code] of map.runs) rect(x, y, w, 1.12, tones[code])
+  // Open fields follow the local vegetation cycle. Estimated snow is
+  // patchier under trees and never paints across a river or street.
+  const field = mix(dry, leaf, s.bud * (1 - s.greenWeight) + s.greenWeight * s.green)
+  tones[40] = mix(tones[40], field, 0.72)
+  if (s.snow > 0) {
+    const frost = p.dark ? '#9fabcc' : '#faf9f4'
+    for (const code of [10, 20, 30, 31, 40, 60, 100])
+      tones[code] = mix(tones[code], frost, s.snow * (code === 10 ? 0.32 : 0.82))
+  }
+  groundCover(c, map, tones)
   rect(0, top, 400, 120, grad(top, 72, p.horizon + '40', p.horizon + '00', p.ink + '4a'))
-  for (const [x, y] of map.shore) rect(x, y, 1.3, 1.15, p.foam)
+  // A slim painted bank keeps water legible at phone resolution. This
+  // outline never contributes to mapped water area or camera scores.
+  for (const [x, y] of map.shore) rect(x - 0.2, y - 0.75, 1.4, 2.5, sea)
+  for (const [x, y] of map.shore) rect(x, y - 0.75, 1, 0.42, p.foam + 'b0')
   for (const [x, y, w, f] of map.ripples) line(x, y, x + w, y, f < 3 ? p.foam + '70' : p.ink + '4f', 0.65)
+  if (reflections.length) {
+    c.save()
+    const light = p.dark ? '#ffbf69' : p.ink
+    const appear = emerge(assembly, 0.42, 0.58)
+    for (const [x, y, strength] of reflections) {
+      c.globalAlpha = appear * strength * (p.dark ? 0.74 : 0.42)
+      rect(x, y, 2, 0.9, light)
+    }
+    c.restore()
+  }
+  streets(g, p, map, sea)
+  // The camera looks across the projected ground towards the horizon.
+  // Apply the same depth to paths, texture and objects occupying that row.
+  if (s.air) {
+    const wash = c.createLinearGradient(0, top, 0, 72)
+    for (let i = 0; i <= 24; i++) {
+      const lost = 1 - contrast(s.air, streetDepth(map, top + 5 * i))
+      wash.addColorStop(
+        i / 24,
+        p.air +
+          Math.round(255 * lost)
+            .toString(16)
+            .padStart(2, '0'),
+      )
+    }
+    rect(0, top, 400, 120, wash)
+  }
   // Preserve proportions on wide displays, while keeping every footprint
   // anchored to its own projected point on the map.
-  let inserted = s.city === 'auto' || s.city === 'rio'
-  for (const obj of map.objects) {
-    if (!inserted && obj.y > 2) {
-      c.globalAlpha = 1
-      landmark(g, p, s.city, aspect)
-      inserted = true
+  let next = 0
+  function monumentsTo(row) {
+    while (next < sites.length && sites[next].y <= row) {
+      const site = sites[next++]
+      c.save()
+      c.globalAlpha = contrast(s.air, site.far ? site.distance : streetDepth(map, site.y))
+      landmark(g, p, site, aspect, headroom, assembly)
+      c.restore()
     }
-    c.globalAlpha = 0.48 + 0.52 * Math.min(1, (obj.y - horizon) / 74)
+  }
+  for (const obj of map.objects) {
+    monumentsTo(obj.order ?? obj.y)
+    // A simplified tower and its portrait must not compete at the same address.
+    if (replaced.has(obj)) continue
+    if (assembly < 1) {
+      // Two waves roll in from the edges, with nearer rows arriving last.
+      const side = obj.x < 200 ? -1 : 1
+      const center = 1 - Math.min(1, Math.abs(obj.x - 200) / 200)
+      const depth = Math.min(1, Math.max(0, (obj.y - top) / 100))
+      const lift = emerge(assembly, 0.16 + 0.21 * center + 0.18 * depth, 0.45)
+      if (!lift) continue
+      c.save()
+      c.translate(obj.x + side * 64 * (1 - lift), obj.y + 12 * (1 - lift))
+      c.scale(0.74 + 0.26 * lift, lift)
+      c.translate(-obj.x, -obj.y)
+    }
+    c.globalAlpha =
+      (0.48 + 0.52 * Math.min(1, (obj.y - horizon) / 74)) * contrast(s.air, streetDepth(map, obj.y))
     if (aspect > 1.15 && obj.kind !== 'roof') {
       c.save()
       c.translate(obj.x, 0)
       c.scale(Math.max(0.4, 1 / Math.sqrt(aspect)), 1)
       c.translate(-obj.x, 0)
     }
-    if (obj.kind === 'building' || obj.kind === 'roof') facade(g, p, s, obj)
+    if (peaks.has(obj)) c.globalAlpha = contrast(s.air, streetDepth(map, obj.y))
+    if (obj.kind === 'roof') c.globalAlpha *= 0.6
+    if (obj.kind === 'building') building(g, p, s, obj, map, peaks.has(obj))
+    else if (obj.kind === 'roof') roofs(g, p, s, obj)
     else woodland(g, p, s, obj, leaf)
     if (aspect > 1.15 && obj.kind !== 'roof') c.restore()
+    if (assembly < 1) c.restore()
   }
   c.globalAlpha = 1
-  if (!inserted) landmark(g, p, s.city, aspect)
+  monumentsTo(Infinity)
+  rect(0, top - 1, 400, 44, grad(top, top + 43, p.horizon + '40', p.horizon + '00'))
   // The near edge frames the print. Only use a canopy in tree-covered areas.
   if (map.trees > 0.065 && !s.dry) {
     c.save()
+    const growth = emerge(assembly, 0.47, 0.53)
+    c.translate(200, 86)
+    c.scale(1 + (1 - growth) * 0.35, growth)
+    c.translate(-200, -86)
     c.scale(1 / aspect, 1)
-    if (s.tropical) {
+    if (s.tropical && map.ocean > 0.01) {
       palm(g, 400 * aspect - 9, 85, 107, -0.18 - s.wet * 0.16, p, 122)
       if (map.trees > 0.2) palm(g, -7, 81, 84, 0.25, p, 84)
-    } else if (map.urban < 0.68) branches(g, p, s, -28, 81, 0.84, 1, s.seed)
+    } else if (!s.tropical && map.urban < 0.68) branches(g, p, s, -28, 81, 0.84, 1, s.seed)
     c.restore()
   }
   c.save()
@@ -221,6 +536,7 @@ export function atlas(g, p, s, bottom) {
 export function glints(g, p, s, t) {
   if (!s.map) return
   for (const [x, y, w, f] of s.map.ripples) {
+    if (s.air) g.c.globalAlpha = contrast(s.air, streetDepth(s.map, y))
     const phase = 0.5 + Math.sin(f + t * (1 + s.wind) + x) * 0.5
     g.line(x + w * 0.6 * phase, y, x + w * (0.6 * phase + 0.4), y, p.foam + 'b0', 0.85)
   }

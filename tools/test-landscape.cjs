@@ -19,9 +19,9 @@ async function checkRestart(t, route, source, expectedCalls) {
     const mf = preview({
       port: 0,
       storage,
-      source: async (url) => {
+      source: async (url, range) => {
         calls++
-        return source(url)
+        return source(url, range)
       },
     })
     try {
@@ -44,9 +44,29 @@ async function checkRestart(t, route, source, expectedCalls) {
 }
 
 test('workerd joins requests and a new instance reuses persisted R2 without map traffic', async (t) => {
-  const { sample } = await import('../test/map-samples.mjs')
-  const { view } = await checkRestart(t, 'landscape', (u) => new Response(sample(u)), 10)
+  const { sample, gridSample } = await import('../test/map-samples.mjs')
+  const { heightTag, heightURL } = await import('../seasons/height-grid.mjs')
+  const read = gridSample(11)
+  const { view } = await checkRestart(
+    t,
+    'landscape',
+    (u, range) => {
+      if (u !== heightURL) return new Response(sample(u))
+      const bytes = read(range)
+      return new Response(bytes, {
+        status: 206,
+        headers: { etag: heightTag, 'content-length': String(bytes.length) },
+      })
+    },
+    12,
+  )
+  assert.match(view.map.ground.heightSource, /GHS-BUILT-H/)
   assert.ok(view.complete)
+  assert.equal(view.map.bearing, 42)
+  assert.deepEqual(
+    view.rises.map((band) => band.length),
+    [145, 145, 145],
+  )
 })
 
 test('ten simultaneous history requests share one NASA fetch and survive a workerd restart', async (t) => {
@@ -172,4 +192,66 @@ test('current requests share one interval across visitors and a Worker restart',
   )
   assert.deepEqual(data.doc, sampleCurrent())
   assert.deepEqual(Object.keys(data).sort(), ['doc', 'point'])
+})
+
+test('ten air lookups share one weather archive, one aerosol feed and a grouped station request', async (t) => {
+  const { shiftDate } = await import('../clock/feed.mjs')
+  const through = new Date().toISOString().slice(0, 10)
+  const time = Array.from({ length: 365 }, (_, i) => shiftDate(through, i - 364) + 'T12:00')
+  const yesterday = shiftDate(through, -1)
+  const data = await checkRestart(
+    t,
+    'air',
+    (url) => {
+      const { hostname, searchParams } = new URL(url)
+      if (hostname === 'mesonet.agron.iastate.edu') {
+        assert.ok(searchParams.get('station').split(',').includes('BFI'))
+        return new Response('station,valid,vsby,wxcodes,relh,sknt\nBFI,' + yesterday + ' 11:55,2.00,HZ,73,3')
+      }
+      assert.equal(searchParams.get('past_days'), '364')
+      const weather = hostname === 'historical-forecast-api.open-meteo.com'
+      if (!weather) assert.equal(searchParams.get('domains'), 'cams_global')
+      if (weather) {
+        assert.ok(searchParams.get('daily').includes('temperature_2m_mean'))
+        assert.ok(searchParams.get('hourly').includes('precipitation'))
+        return Response.json({
+          timezone: 'UTC',
+          elevation: 10,
+          daily_units: {
+            time: 'iso8601',
+            temperature_2m_min: '°C',
+            temperature_2m_mean: '°C',
+            temperature_2m_max: '°C',
+          },
+          daily: {
+            time: [yesterday],
+            temperature_2m_min: [4],
+            temperature_2m_mean: [7],
+            temperature_2m_max: [11],
+          },
+          hourly_units: { time: 'iso8601', visibility: 'm', cloud_cover: '%', precipitation: 'mm' },
+          hourly: {
+            time,
+            visibility: time.map(() => 12000),
+            cloud_cover: time.map(() => 12),
+            precipitation: time.map(() => 0),
+          },
+        })
+      }
+      return Response.json({
+        timezone: 'UTC',
+        elevation: 10,
+        hourly_units: { time: 'iso8601', pm2_5: 'μg/m³' },
+        hourly: { time, pm2_5: time.map(() => 15) },
+      })
+    },
+    3,
+  )
+  const row = data.hours[yesterday + 'T12:00']
+  assert.equal(row.report.visibility, 3219)
+  assert.equal(row.pm, 15)
+  assert.equal(row.visibility, 12000)
+  assert.deepEqual(row.temperature, { low: 4, t: 7, high: 11 })
+  assert.equal(row.cloud, 12)
+  assert.equal(row.precip, 0)
 })

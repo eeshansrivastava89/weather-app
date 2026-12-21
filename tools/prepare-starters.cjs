@@ -9,13 +9,13 @@ const output = path.join(__dirname, '../seasons/starter')
 async function prepare(browser, only = []) {
   const page = await browser.newPage()
   try {
-    await page.route('http://127.0.0.1:8765/prepare', (r) =>
+    await page.route('http://127.0.0.1:8787/prepare', (r) =>
       r.fulfill({
         contentType: 'text/html',
         body: '<!doctype html><title>Preparing geographic data</title>',
       }),
     )
-    await page.goto('http://127.0.0.1:8765/prepare')
+    await page.goto('http://127.0.0.1:8787/prepare')
     const keys = await page.evaluate(async () => {
       const { places, examples } = await import('/seasons/year.mjs')
       return [...examples, ...places].map((p) => p.key)
@@ -34,8 +34,8 @@ async function prepare(browser, only = []) {
           landscapeFor(place, signal),
           archive(place, shiftDate(now, -395), shiftDate(now, -58), signal),
         ])
-        if (!view.complete || older.length !== 338)
-          return { error: [view.map?.count, view.map?.cover, !!view.terrain, !!view.profile, older.length] }
+        if (!view.complete || !view.map?.ground?.heightSource || older.length !== 338)
+          return { error: [view.map?.count, view.map?.cover, !!view.terrain, !!view.profile, !!view.map?.ground?.heightSource, older.length] }
         return { latitude: place.latitude, longitude: place.longitude, view, older, saved: Date.now() }
       }, key)
       if (result.error) {

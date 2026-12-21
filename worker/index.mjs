@@ -1,3 +1,5 @@
+import { airQuery, airHit, fetchAir } from './air.mjs'
+import { unpack } from '../clock/shared.mjs'
 import { usage, recordUsage, weatherSource } from './usage.mjs'
 import { currentQuery, readCurrent, fetchCurrent } from './current.mjs'
 import { intervalStart } from '../clock/feed.mjs'
@@ -22,6 +24,7 @@ export default {
     try {
       const { pathname } = new URL(request.url)
       if (env.LANDSCAPES === '1' && pathname === '/v1/landscape') query = landscapeQuery(request.url)
+      else if (env.AIR_HISTORY === '1' && pathname === '/v1/air') query = airQuery(request.url)
       else if (env.POWER_HISTORY === '1' && pathname === '/v1/power') query = powerQuery(request.url)
       else if (env.RECENT_HISTORY === '1' && pathname === '/v1/recent') query = recentQuery(request.url)
       else if (env.CURRENT_WEATHER === '1' && pathname === '/v1/current') query = currentQuery(request.url)
@@ -50,7 +53,18 @@ export class Dataset {
 
   async fetch(request) {
     const query = await request.json()
-    // Only an internal stub can reach this branch. All coordinate-specific
+    if (new URL(request.url).pathname === '/station') {
+      // Respect IEM's one-second per-IP throttle across all requested locations.
+      const now = Date.now()
+      const delay = await this.ctx.storage.transaction(async (tx) => {
+        const start = Math.max((await tx.get('next')) ?? 0, now)
+        if (start - now > 4800) return -1
+        await tx.put('next', start + 2200)
+        return start - now
+      })
+      if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+      return new Response(null, { status: delay < 0 ? 429 : 204 })
+    }
     // POWER objects use one named coordinator for actual NASA network I/O.
     if (new URL(request.url).pathname === '/nasa') {
       this.nasa ??= new PowerQueue(this.ctx.storage)
@@ -120,7 +134,7 @@ export class Dataset {
     if (kind === 'current') {
       const hit = await readCurrent(query, stored)
       if (hit) return hit
-    } else if (kind === 'power' ? powerHit(query, meta) : recentHit(meta)) {
+    } else if (kind === 'air' ? airHit(meta) : kind === 'power' ? powerHit(query, meta) : recentHit(meta)) {
       return { body: await stored.arrayBuffer(), mode: 'HIT', fetched: meta.fetched }
     }
     const cooldown = await this.ctx.storage.get('retry')
@@ -132,17 +146,42 @@ export class Dataset {
         body,
         fetched = new Date().toISOString(),
         ...metadata
-      } = kind === 'current'
-        ? await fetchCurrent(query, weatherSource(kind, counts, upstream))
-        : kind === 'power'
-          ? await this.power(query, counts)
-          : await fetchRecent(query, weatherSource(kind, counts, upstream))
+      } = kind === 'air'
+        ? await this.air(query, stored, counts)
+        : kind === 'current'
+          ? await fetchCurrent(query, weatherSource(kind, counts, upstream))
+          : kind === 'power'
+            ? await this.power(query, counts)
+            : await fetchRecent(query, weatherSource(kind, counts, upstream))
       const cached = await write(key, body, { fetched, ...metadata })
       return { body, mode: cached ? 'MISS' : 'BYPASS', fetched }
     } catch (e) {
       if (e.retry) await this.ctx.storage.put('retry', { ...e, until: Date.now() + e.retry * 1000 })
       throw e
     }
+  }
+
+  async air(query, stored, counts) {
+    let prior
+    if (stored) {
+      try {
+        prior = await (await unpack(new Response(stored.body))).json()
+      } catch {}
+    }
+    const air = await fetchAir(query, prior, weatherSource('air', counts, upstream), async (url) => {
+      counts.stationGate++
+      const gate = this.env.DATASETS.getByName('station-rate-v1')
+      const permit = await gate.fetch('https://internal/station', { method: 'POST', body: '{}' })
+      if (!permit.ok) return null
+      counts.stationCalls++
+      const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8500) })
+      if (res.status === 429) counts.upstream429++
+      if (!res.ok) return null
+      return res.text()
+    })
+    const encoded = Response.json(air).body.pipeThrough(new CompressionStream('gzip'))
+    const body = await new Response(encoded).arrayBuffer()
+    return { body, through: air.through, timezone: air.timezone, fetched: air.fetched }
   }
 
   async power(query, counts) {

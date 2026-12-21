@@ -147,7 +147,12 @@ export function dailyRows(daily) {
   }))
 }
 
-export function parseForecast({ current, daily, timezone }, place, zip, now = new Date()) {
+export function parseForecast(
+  { current, daily, timezone, utc_offset_seconds: offset },
+  place,
+  zip,
+  now = new Date(),
+) {
   if (!daily?.time || !current?.time || !timezone) throw Error('Incomplete forecast response.')
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone }).format(now)
   if (date !== current.time.slice(0, 10)) throw Error('The service returned an out-of-date forecast.')
@@ -156,7 +161,7 @@ export function parseForecast({ current, daily, timezone }, place, zip, now = ne
     outlook = rows.filter((r) => r.date >= date)
   if (outlook[0]?.date !== date || !Number.isFinite(current.temperature_2m))
     throw Error('Current conditions unavailable.')
-  return { place, zip, current, timezone, history, outlook }
+  return { place, zip, current, timezone, offset, history, outlook }
 }
 
 export const shiftDate = (date, n) => new Date(Date.parse(date) + 86400000 * n).toISOString().slice(0, 10)

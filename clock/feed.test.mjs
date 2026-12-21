@@ -5,10 +5,12 @@ import { parseForecast, locations } from './feed.mjs'
 test('live dates use location time, reject stale results and preserve missing values', () => {
   const data = {
     timezone: 'America/Los_Angeles',
+    utc_offset_seconds: -28800,
     current: { time: '2025-01-01T19:00', temperature_2m: 0 },
     daily: { time: ['2024-12-31', '2025-01-01', '2025-01-02'], temperature_2m_mean: [null, 0, 1] },
   }
   const result = parseForecast(data, 'Test', '01234', new Date('2025-01-02T03:00Z'))
+  assert.equal(result.offset, -28800)
   assert.equal(result.history.length, 1)
   assert.equal(result.history[0].t, null)
   assert.equal(result.outlook.length, 2)

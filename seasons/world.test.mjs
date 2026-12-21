@@ -1,12 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { gunzipSync } from 'node:zlib'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import { fresh } from '../clock/weather.mjs'
 import { shiftDate } from '../clock/feed.mjs'
-import { examples, places, seasons } from './year.mjs'
+import { frameAt } from './scene.mjs'
+import { composeYear, examples, places, seasons } from './year.mjs'
 import { candidate, hasCluster, silhouette } from './view.mjs'
 import { address, monthly, interpolate, seasonalSignal } from './satellite.mjs'
+import { groundVersion } from './ground.mjs'
 import { saveView, readView, starter } from './local.mjs'
 
 const read = (path) => readFileSync(new URL(path, import.meta.url))
@@ -105,6 +107,31 @@ test('every starter matches the satellite grid and has continuous POWER history 
     assert.equal(weather, undefined)
     assert.equal(view.complete, true)
     assert.equal(view.map.count, 4)
+    const { ground } = view.map
+    assert.equal(ground.version, groundVersion)
+    assert.match(ground.heightSource, /GHS-BUILT-H/)
+    assert.ok(ground.buildings.length > 0)
+    const buildings = view.map.objects.filter((o) => o.kind === 'building')
+    assert.equal(buildings.length, ground.buildings.length)
+    for (const obj of buildings) {
+      const plan = ground.buildings[obj.index]
+      assert.ok(plan.rings[0].length >= 6)
+      assert.notEqual(plan.height, 5)
+      assert.ok(plan.height == null || plan.nearby == null)
+    }
+    assert.deepEqual(ground.origin, [view.frame.point.latitude, view.frame.point.longitude])
+    assert.ok(ground.paths.avenue || ground.paths.road || ground.paths.street)
+    assert.equal(view.map.bearing, view.frame.bearing)
+    assert.equal(view.distances.length, 3)
+    for (const [i, band] of view.distances.entries()) {
+      assert.equal(band.length, 145)
+      assert.ok(band.every((m) => m === 0 || (m >= [2000, 6000, 13000][i] && m < [6000, 13000, 24000][i])))
+    }
+    assert.equal(view.rises.length, 3)
+    for (const band of view.rises) {
+      assert.equal(band.length, 145)
+      assert.ok(band.every((h) => Number.isInteger(h) && h >= 0))
+    }
     const { tile: n, x, y } = address(place)
     assert.deepEqual(view.profile, monthly(tile(n), x, y))
     assert.equal(older.length, 338)
@@ -174,6 +201,35 @@ test('starter files expire and cannot supply a different location', async (t) =>
   const now = t.mock.method(Date, 'now', () => saved + 1000)
   assert.ok((await starter(place, signal)).view.complete)
   assert.equal(await starter({ ...place, latitude: 0 }, signal), null)
+  const oldGeometry = pack(place.key)
+  delete oldGeometry.view.map.ground
+  globalThis.fetch.mock.mockImplementation(async () => new Response(gzipSync(JSON.stringify(oldGeometry))))
+  assert.deepEqual(await starter(place, signal), { older: oldGeometry.older })
+  const legacy = pack(place.key)
+  delete legacy.view.rises
+  globalThis.fetch.mock.mockImplementation(async () => new Response(gzipSync(JSON.stringify(legacy))))
+  const historyOnly = await starter(place, signal)
+  assert.equal(historyOnly.view, undefined)
+  assert.deepEqual(historyOnly.older, legacy.older)
   now.mock.mockImplementation(() => saved + 30 * 86400000)
   assert.equal(await starter(place, signal), null)
+})
+
+test('all ten starter landscapes replay from portable data with no clock or provider', (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Offline replay attempted a request'))
+  for (const place of [...places, ...examples]) {
+    const { view, older } = pack(place.key)
+    const year = composeYear({ ...view, place, days: older, samples: older })
+    const saved = JSON.parse(JSON.stringify(year))
+    const first = frameAt(saved, older[0].date)
+    const last = frameAt(saved, older.at(-1).date)
+    assert.equal(first.map, last.map)
+    assert.equal(first.frame.bearing, view.frame.bearing)
+    assert.equal(first.seed, view.seed)
+    assert.equal(last.reading.rain, older.at(-1).rain)
+    assert.ok(first.credits.includes('NASA POWER'))
+    assert.ok(first.gaps.includes('visibility'))
+    assert.ok(first.gaps.includes('solar angle'))
+    assert.deepEqual(last.mountainSnow, year.days.at(-1).mountainSnow)
+  }
 })

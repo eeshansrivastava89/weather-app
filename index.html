@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="referrer" content="strict-origin" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Weather Clock · Weather, Statistically.</title>
+    <title>Weather Clock · eeshans.com</title>
     <meta name="author" content="Eeshan Srivastava" />
     <link rel="author" href="https://eeshans.com/" />
     <link rel="canonical" href="https://weather.eeshans.com/" />
@@ -13,7 +14,7 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://weather.eeshans.com/" />
-    <meta property="og:title" content="Weather Clock · Weather, Statistically." />
+    <meta property="og:title" content="Weather Clock · eeshans.com" />
     <meta
       property="og:description"
       content="Turn the dial through a year of weather. Watch the landscape change with the seasons."
@@ -33,7 +34,7 @@
         <div class="brand">
           <img src="favicon.svg" alt="" width="37" height="37" />
           <div>
-            Weather, Statistically<span>.</span
+            Weather Clock<span>.</span
             ><a
               data-ph-event="nav_clicked"
               data-ph-target="portfolio"
@@ -45,6 +46,13 @@
         </div>
         <div class="prefs">
           <button id="units" aria-label="Change temperature unit"><span>°F</span> / <span>°C</span></button>
+          <button id="showArt" disabled aria-label="View landscape and dated print" title="View landscape and dated print">
+            <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+              <rect x="2" y="3.5" width="20" height="17" rx="2.5"/>
+              <circle cx="8" cy="9" r="1.7" fill="currentColor" stroke="none"/>
+              <path d="m2 18 5-5 3.5 3L16 9l6 8"/>
+            </svg><span>Landscape</span>
+          </button>
           <button id="theme" aria-label="Switch color theme">
             <svg
               width="18"
@@ -67,10 +75,10 @@
       <div id="story" class="wrap">
         <section id="explore">
           <div class="intro">
-            <div id="where">Washington, USA</div>
+            <div id="where"><span id="region">Switzerland</span><span id="localTime"></span></div>
             <h1>
               <button class="ph-no-capture" id="place" aria-haspopup="dialog">
-                <span id="city">Bellevue</span
+                <span id="city">Interlaken</span
                 ><svg width="32" height="32" viewBox="0 0 32 32" fill="none">
                   <circle cx="16" cy="16" r="16" fill="currentColor" />
                   <path d="m10 14 6 6 6-6" stroke="var(--paper)" stroke-width="2" />
@@ -101,6 +109,17 @@
               <div id="hubDay"></div>
               <div id="hubYear"></div>
             </div>
+            <div id="comparison" role="status" aria-atomic="true" hidden>
+              <svg aria-hidden="true" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="48" pathLength="100" />
+              </svg>
+              <div id="measure"></div>
+              <strong id="delta"></strong>
+              <div class="periods">
+                <div><span id="firstPeriod"></span><b id="firstValue"></b></div>
+                <div><span id="lastPeriod"></span><b id="lastValue"></b></div>
+              </div>
+            </div>
           </div>
           <figcaption>
             <div id="transport">
@@ -109,7 +128,7 @@
                   <path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" />
                 </svg>
               </button>
-              <button id="play" aria-label="Play year">
+              <button id="play">
                 <svg width="13" height="14" viewBox="0 0 13 14" fill="currentColor">
                   <path d="M1 0L13 7L1 14Z" /></svg
                 ><span>Play year</span>
@@ -135,6 +154,20 @@
       ><button id="sources">Sources &amp; methods</button
       ><a href="https://www.openstreetmap.org/copyright" id="map-credit">© OpenStreetMap</a>
     </footer>
+    <dialog class="ph-no-capture" id="gallery" aria-label="Landscape and dated print">
+      <div id="painting" role="img"></div>
+      <div id="sheet" hidden></div>
+      <div id="artInfo">
+        <div id="artTitle"></div><div id="artDate"></div>
+        <details><summary>Credits</summary><p id="artCredits"></p></details>
+      </div>
+      <div id="artBar">
+        <button id="artBack" autofocus>‹ Clock</button>
+        <button id="motion">Pause</button>
+        <button id="artAction">Dated print</button>
+      </div>
+      <div id="artStatus" role="status"></div>
+    </dialog>
     <dialog class="ph-no-capture" id="search">
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
       <h2>Change location</h2>
@@ -154,54 +187,132 @@
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
       <h2>Sources &amp; methods</h2>
       <p id="coverage"></p>
+      <p id="refinement"></p>
+      <p id="rolling"></p>
+      <p id="airNote"></p>
 
       <h3>Reading the clock</h3>
       <p>
-        Each spoke spans one day’s low and high. Warmer days are redder. The fine line tracks the mean
+        Changing cities keeps your selected date when available. The globe uses
+        <a href="https://www.naturalearthdata.com/downloads/110m-physical-vectors/">Natural Earth</a>
+        coastlines and follows a great circle. Short trips use a magnified compass.
+      </p>
+      <p>
+        The red triangle marks today. Play year starts at the oldest day and runs up to today.
+        Drag the hand to start from a different date. Each spoke spans one day’s low and high.
+        Warmer days are redder. The fine line tracks the mean
         temperature over the last seven days, using fewer days at the start. Blue marks point inward with the
         square root of daily precipitation, scaled to the wettest day.
       </p>
       <p>
+        Replay shows up to three changes on the clock face. Each compares two weeks (blue) with the next two
+        (orange) ending on the displayed date. Precipitation uses totals. The other comparisons
+        use averages. The modeled snow index runs from 0 to 1. Greenness uses a seasonal satellite index (NDVI).
+        The highlights are illustrative. Pause to read a comparison
+        or drag to any day.
+      </p>
+      <p>
         <a href="https://open-meteo.com/en/docs">Open-Meteo</a> supplies current conditions and recent days in
         local time. Today’s spoke uses full-day estimates. The temperature and precipitation above the clock
-        use the current interval. Older days use
+        use the current interval. Older days start with
         <a href="https://power.larc.nasa.gov/docs/services/api/temporal/daily/">NASA POWER</a> in local solar
         time. Both are regional estimates. A change of source can cause a jump.
       </p>
       <p>
         The clock refreshes on the quarter hour. Visitors at the same coordinates can share a reading
         until the next update. If an update is late, “Saved” marks the last reading.
-        The browser can save eight locations. The previous 90 days refresh after local midnight.
+        This browser remembers the last place name and coordinates for seven days and can cache eight views. The previous 90 days refresh after local midnight.
         NASA history can be reused for seven days and landscapes for 30 days.
       </p>
+      <div id="airMethods" hidden>
+        <h3>Why do distant buildings fade first?</h3>
+        <p>
+          Distant buildings fade faster because light travels through more air. The clock fades the scene
+          with distance and lets peaks above the modeled mixing layer keep more contrast.
+          This is an illustration. It cannot diagnose an inversion or identify a pollution source.
+        </p>
+        <p>
+          Past skies use modeled cloud cover and precipitation for the hour ending at local noon
+          when available. A wet day can have a dry noon. The clock prefers a routine airport report within 30 minutes,
+          20 km and 150 m of the estimated elevation. Today it accepts reports up to 75 minutes old.
+          <a href="https://mesonet.agron.iastate.edu/request/download.phtml">Iowa Environmental Mesonet</a>
+          stations may see different conditions. The nearest two are checked in order. At common reporting limits the model can show a longer range.
+          Otherwise the fallback is hourly visibility from
+          <a href="https://open-meteo.com/en/docs/historical-forecast-api">Open-Meteo’s forecast archive</a>.
+          A missing reading leaves the base scene unchanged.
+        </p>
+        <p>
+          Humidity and wind shape the mist. Particle estimates from
+          <a href="https://open-meteo.com/en/docs/air-quality-api">Open-Meteo</a> and the
+          <a href="https://confluence.ecmwf.int/spaces/CKB/pages/202173092/CAMS+Regional+European+air+quality+analysis+and+forecast+data+documentation">CAMS ENSEMBLE data provider</a>
+          affect color and sunlight. The CAMS global forecast grid spans about 45 km.
+          These estimates cannot resolve individual streets.
+        </p>
+      </div>
       <h3>Rain and seasons</h3>
       <p>
-        Live drops need a wet weather code and at least 0.3 mm in 15 minutes. For past days, rain builds above
+        Precipitation includes the water equivalent of snow. Live drops or flakes need a wet weather
+        code and at least 0.3 mm in 15 minutes. When hourly estimates are missing, rain builds above
         1 mm and peaks at 28.6 mm. This scale uses a sample of wet land days from
         <a href="https://psl.noaa.gov/data/gridded/data.cpc.globalprecip.html">NOAA CPC in 2025</a>. Frequent
-        wet days make light rain more visible. Where snow codes are missing, the scene uses daily temperature
+        wet days make light rain more visible. Modeled hourly drops need a wet code and at least 1.2 mm in the hour. Where snow codes are missing, the scene uses daily temperature
         as a clue.
       </p>
       <p>
         <a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA MODIS</a> imagery from 2025 sets a
         regional seasonal pattern. The clock blends monthly greenness with recent warmth and rainfall.
-        Satellite snow can strengthen snow already supported by recent weather. Missing samples leave the
+        Satellite snow can strengthen local ground cover supported by recent weather. Missing samples leave the
         weather in control. The imagery describes one year.
       </p>
       <p>
-        Daylight follows latitude and date. The sky illustrates the season and cloud cover. Today uses the
-        local day or night flag from Open-Meteo. Past days use daylight. The sun and moon are symbolic.
+        Daylight follows latitude and date. The clock estimates the sun’s height and direction with
+        <a href="https://gml.noaa.gov/grad/solcalc/solareqns.PDF">NOAA’s solar equations</a>.
+        Today uses the time and day or night flag from Open-Meteo. Past days use local noon for light
+        and daily weather for the season. The sun rises higher with solar elevation and stays on one side
+        of the dial. Shadows follow the estimated light direction. The moon is symbolic.
+        The time beside the region is always the current local time.
+      </p>
+      <h3>Why can the peaks stay white?</h3>
+      <p>
+        On past days, the ridge estimate compares town with the highest visible crest
+        when it rises at least 500 m above town. For each 1,000 m of rise the model subtracts 6.5°C from the daily mean.
+        The same storm can bring rain to town and snow higher up.
+      </p>
+      <p>
+        The model starts with bare ground and tracks snow every 100 m. It uses the same precipitation
+        at every height, all snow at 0°C or below and all rain at 2°C or above.
+        Each degree above freezing melts 3 mm of stored water per day. Today uses the last completed day.
+        Wind, inversions, glaciers and extra precipitation on mountain slopes can change the result.
+        This illustration does not measure snow depth or trail conditions.
       </p>
       <h3>Drawing the landscape</h3>
       <p>
         City and ZIP searches use GeoNames via Open-Meteo and
-        <a href="https://www.zippopotam.us/">Zippopotam.us</a>. The view favors water in front. Mountains use
+        <a href="https://www.zippopotam.us/">Zippopotam.us</a>. The clock compares
+        24 directions for prominent ridges and water in the foreground. Fixed district and distant skyline views take priority.
+        Tall landmarks can also guide the camera. On flat ground, a long waterway can guide the view.
+        Otherwise the clock looks east. Mountains use
         <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen elevation</a>.
-        Buildings group nearby footprints and estimated heights. Where mapping is sparse, built-up land can
-        appear as low roofs.
+        The clock traces the highest elevation angle in each of three bands from 2 to 24 km away.
+        It stretches the vertical scale for readability. Shading is illustrative.
+        Streets, railways, waterways and open spaces follow the local map where available.
+        Fine lines are simplified and narrow banks widened for visibility.
       </p>
       <p>
-        Seattle, Rio and Mumbai include hand-drawn landmarks in fixed district views. The clock looks for a
+        The clock draws a sample of building outlines, enlarging small roofs and shortening tall towers.
+        Map heights can come from floor counts. A value of 5 m can be a default, so the clock treats it
+        as unknown. Where heights are missing, the illustration uses neighborhood averages from
+        <a href="https://registry.opendata.aws/ghs-built-h/">GHS-BUILT-H</a>
+        (European Commission JRC, 2018, R2023A, 3 arcseconds,
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).
+        One cell spans about 93 m north to south. It cannot tell us how tall a particular house is.
+        Low roof texture fills gaps in mapped urban areas. Facades and lighting are artistic choices.
+      </p>
+      <p>
+        The clock picks out prominent buildings, bridges and waterways from the map.
+        Some views include hand-drawn landmarks. Their positions follow geographic coordinates.
+        The drawings exaggerate scale and simplify sightlines. Mumbai’s waterfront is a paired illustration.
+        Seattle, Rio and Mumbai use fixed districts. The clock looks for a
         nearby city center using <a href="https://www.geonames.org/">GeoNames</a> and
         <a href="https://www.naturalearthdata.com/">Natural Earth</a>. A distant skyline appears only where
         the map shows a cluster of tall buildings between 2.6 and 35 km away. It shrinks and fades with
@@ -214,6 +325,9 @@
         <a href="https://esa-worldcover.org/en/data-access">ESA WorldCover project 2021</a> / Contains
         modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
       </p>
+      <h3>Reuse this landscape</h3>
+      <p>The scene file includes the selected location’s coordinates, map, weather and credits for all available dates.</p>
+      <button disabled id="saveScene">Download scene data (JSON)</button>
     </dialog>
   </body>
 </html>

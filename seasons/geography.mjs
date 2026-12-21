@@ -1,3 +1,6 @@
+import { addBuildings } from './buildings.mjs'
+import { heightGrid } from './height-grid.mjs'
+import { groundPlan, addRoutes } from './ground.mjs'
 import { polygons, cityPoints } from './vector.mjs'
 
 // Use the actual footprint layer only at z14. The coarser layer merges buildings.
@@ -90,54 +93,87 @@ async function worldCover(place, signal, decode, get) {
 }
 
 const classes = { wood: 10, grass: 30, farmland: 40, rock: 60, sand: 60, ice: 70, wetland: 90 }
-// Encode OSM class, estimated render height and footprint occupancy in separate channels.
-function raster(data) {
+// Preserve open land separately from cover, heights and footprint occupancy.
+// A mapped building inside a park still counts. A park is not necessarily wooded.
+const openLand = new Set([
+  'park',
+  'garden',
+  'recreation_ground',
+  'playground',
+  'pitch',
+  'cemetery',
+  'golf_course',
+])
+// Only tint already built-up cells. A school boundary alone cannot place a roof.
+const zones = new Map([
+  ['residential', 51],
+  ['commercial', 52],
+  ['retail', 52],
+  ['industrial', 53],
+  ['railway', 53],
+  ['school', 54],
+  ['college', 54],
+  ['university', 54],
+  ['hospital', 54],
+])
+export function raster(data, lines, building) {
   const pixels = new Uint8Array(side * side * 4)
   const rows = Array.from({ length: side }, () => [])
-  polygons(data, (layer, props, paths, extent) => {
-    let code = classes[props.class],
-      height = 0
-    if (layer === 'water') {
-      if (props.class === 'swimming_pool' || props.brunnel === 'tunnel') return
-      code = props.class === 'ocean' ? 81 : 80
-    } else if (layer === 'building') {
-      code = 50
-      height = Math.min(255, Math.max(1, Math.round((props.render_height || 0) / 3)))
-    }
-    if (!code) return
-    // Even-odd fill at pixel centers. Never blend height and class channels
-    // along a boundary. Use the same coverage rule in the Worker and browser.
-    const scale = side / extent
-    let top = side,
-      bottom = 0
-    for (const path of paths) {
-      for (let i = 0, j = path.length - 2; i < path.length; j = i, i += 2) {
-        const x0 = path[j] * scale,
-          y0 = path[j + 1] * scale,
-          x1 = path[i] * scale,
-          y1 = path[i + 1] * scale
-        const first = Math.max(0, Math.ceil(Math.min(y0, y1) - 0.5))
-        const end = Math.min(side, Math.ceil(Math.max(y0, y1) - 0.5))
-        if (first >= end) continue
-        top = Math.min(first, top)
-        bottom = Math.max(end, bottom)
-        for (let y = first; y < end; y++) rows[y].push(x0 + ((y + 0.5 - y0) * (x1 - x0)) / (y1 - y0))
+  polygons(
+    data,
+    (layer, props, paths, extent) => {
+      const use = layer === 'landuse' || layer === 'park'
+      let code = use ? (openLand.has(props.class) ? 31 : zones.get(props.class)) : classes[props.class],
+        height = 0
+      if (layer === 'water') {
+        if (props.class === 'swimming_pool' || props.brunnel === 'tunnel') return
+        code = props.class === 'ocean' ? 81 : 80
+      } else if (layer === 'building') {
+        building?.(props, paths, extent)
+        code = 50
+        height = Math.min(255, Math.max(1, Math.round((props.render_height || 0) / 3)))
       }
-    }
-    for (let y = top; y < bottom; y++) {
-      const xs = rows[y].sort((a, b) => a - b)
-      for (let i = 0; i < xs.length; i += 2) {
-        const end = Math.min(side, Math.ceil(xs[i + 1] - 0.5))
-        for (let x = Math.max(0, Math.ceil(xs[i] - 0.5)); x < end; x++) {
-          const k = (y * side + x) * 4
-          pixels[k] = code
-          pixels[k + 1] = height
-          pixels[k + 2] = height ? 255 : 0
+      if (!code) return
+      // Even-odd fill at pixel centers. Never blend height and class channels
+      // along a boundary. Use the same coverage rule in the Worker and browser.
+      const scale = side / extent
+      let top = side,
+        bottom = 0
+      for (const path of paths) {
+        for (let i = 0, j = path.length - 2; i < path.length; j = i, i += 2) {
+          const x0 = path[j] * scale,
+            y0 = path[j + 1] * scale,
+            x1 = path[i] * scale,
+            y1 = path[i + 1] * scale
+          const first = Math.max(0, Math.ceil(Math.min(y0, y1) - 0.5))
+          const end = Math.min(side, Math.ceil(Math.max(y0, y1) - 0.5))
+          if (first >= end) continue
+          top = Math.min(first, top)
+          bottom = Math.max(end, bottom)
+          for (let y = first; y < end; y++) rows[y].push(x0 + ((y + 0.5 - y0) * (x1 - x0)) / (y1 - y0))
         }
       }
-      xs.length = 0
-    }
-  })
+      for (let y = top; y < bottom; y++) {
+        const xs = rows[y].sort((a, b) => a - b)
+        for (let i = 0; i < xs.length; i += 2) {
+          const end = Math.min(side, Math.ceil(xs[i + 1] - 0.5))
+          for (let x = Math.max(0, Math.ceil(xs[i] - 0.5)); x < end; x++) {
+            const k = (y * side + x) * 4
+            if (use) {
+              if (pixels[k + 3] !== 31) pixels[k + 3] = code
+              continue
+            }
+            if (isWater(pixels[k]) || (pixels[k + 2] && !isWater(code))) continue
+            pixels[k] = code
+            pixels[k + 1] = height
+            pixels[k + 2] = height ? 255 : 0
+          }
+        }
+        xs.length = 0
+      }
+    },
+    lines,
+  )
   return pixels
 }
 let source
@@ -170,15 +206,23 @@ export async function mappedCenter(point, signal, get) {
   })
   return center
 }
-export async function vectors(area, signal, get) {
+export async function vectors(area, signal, get, plans) {
   const url = await template(signal, get)
   return Promise.all(
-    area.tiles.map(async (tile) => {
+    area.tiles.map(async (tile, i) => {
       try {
         const r = await request(url.replace('{z}/{x}/{y}', tile.path), signal, get)
         const bytes = new Uint8Array(await r.arrayBuffer())
         if (bytes.length > 12e6) throw Error('Oversized tile')
-        return raster(bytes)
+        if (!plans) return raster(bytes)
+        const tilePlan = { paths: {}, buildings: [] }
+        const pixels = raster(
+          bytes,
+          (...args) => addRoutes(tilePlan, area, i, ...args),
+          (...args) => addBuildings(tilePlan.buildings, area, i, ...args),
+        )
+        plans[i] = tilePlan
+        return pixels
       } catch {
         return null
       }
@@ -186,22 +230,24 @@ export async function vectors(area, signal, get) {
   )
 }
 
-export function sampler(area, tiles, cover) {
+export function sampler(area, tiles, cover, landUse = false) {
   // Local tangent plane, east and south positive, all distances in metres.
   return (x, y) => {
     const i = Math.floor((x / width + 0.5) * side),
       j = Math.floor((y / width + 0.5) * side)
-    const wc = i >= 0 && j >= 0 && i < side && j < side ? cover?.[j * side + i] || 0 : 0
+    const wc = !landUse && i >= 0 && j >= 0 && i < side && j < side ? cover?.[j * side + i] || 0 : 0
     const u = area.x + x / area.metres,
       v = area.y + y / area.metres
     if (u < 0 || v < 0 || u >= 2 || v >= 2 || !tiles) return wc
     const pixels = tiles[Math.floor(v) * 2 + Math.floor(u)]
     if (!pixels) return wc
     const offset = (Math.floor((v % 1) * side) * side + Math.floor((u % 1) * side)) * 4
+    if (landUse) return pixels[offset + 3]
     const code = pixels[offset]
     if (pixels[offset + 2] > 120) return 256 + pixels[offset + 1]
     if (code === 80 || code === 81) return code
-    if (classesSet.has(code) && wc === 0) return code
+    if (pixels[offset + 3] === 31 || code === 30) return isWood(wc) || code === 10 ? 10 : 31
+    if (classesSet.has(code) && (wc === 0 || wc === 50)) return code
     return wc === 80 ? 0 : wc
   }
 }
@@ -209,15 +255,25 @@ const classesSet = new Set(Object.values(classes))
 export const isWater = (code) => code === 80 || code === 81
 export const isWood = (code) => code === 10 || code === 95
 
-// Frame the city from the nearest substantial water, looking inland. Give small
-// ponds little influence. Use east for inland scenes when no shoreline stands out.
-export function view(sample) {
+// Balance water in front with a visible ridge behind town. Keep east
+// as a deterministic tie-breaker for flat, inland scenes.
+export function view(sample, mountains, focus) {
   let best = 0,
     bearing = 90,
     range = 2100
   for (let angle = 0; angle < 360; angle += 15) {
     const sn = Math.sin((angle * Math.PI) / 180),
       cs = Math.cos((angle * Math.PI) / 180)
+    // Favor a view within the middle 60° of the terrain fan. Strong
+    // relief or a broad waterfront can still win outside this sector.
+    const offset = focus == null ? 180 : Math.abs(((angle - focus + 540) % 360) - 180)
+    const relief = (mountains?.[angle / 15] ?? 0) + 0.24 * Math.max(0, 1 - (offset / 35) ** 2)
+    if (relief > best) {
+      best = relief
+      bearing = angle
+      range = 2100
+    }
+    if (!sample) continue
     for (const distance of [1800, 3150]) {
       let score = 0
       for (let a = -12; a <= 12; a++)
@@ -229,10 +285,38 @@ export function view(sample) {
           score += (+isWater(front) - +isWater(back)) * (13 - b * 0.55) * (1 - Math.abs(a) * 0.035)
         }
       score /= distance === 1800 ? 1 : 1.6
-      if (score > Math.max(68, best)) {
-        best = score
+      // Weight a broad waterfront more than a narrow river or pond.
+      const combined = relief + Math.max(0, score - 68) / 1800
+      if (combined > best) {
+        best = combined
         bearing = angle
         range = distance
+      }
+    }
+  }
+  // A long, narrow river can lose the area vote to dry land. Only reconsider
+  // the default flat view. Require water across half the foreground transects.
+  if (!best && sample) {
+    let span = 15
+    for (let angle = 0; angle < 360; angle += 15) {
+      const sn = Math.sin((angle * Math.PI) / 180)
+      const cs = Math.cos((angle * Math.PI) / 180)
+      for (const distance of [2100, 3150]) {
+        let score = 0
+        for (let a = -15; a <= 15; a++) {
+          const x = (a * distance) / 16
+          let wet = 0
+          for (let b = 4; b <= 46 && wet < 2; b++) {
+            const y = (b * distance) / 40
+            if (isWater(sample(x * cs - y * sn, x * sn + y * cs))) wet++
+          }
+          score += wet / 2
+        }
+        if (score > span) {
+          span = score
+          bearing = angle
+          range = distance
+        }
       }
     }
   }
@@ -243,14 +327,17 @@ export async function geography(place, parent, onFootprints, decode = imagePixel
   if (Math.abs(place.latitude) > 85) return null
   const area = region(place)
   const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)])
+  const plans = []
   let covered = false
-  const [tiles, cover] = await Promise.all([
-    vectors(area, signal, get)
+  const [tiles, nearby, cover] = await Promise.all([
+    vectors(area, signal, get, plans)
       .catch(() => null)
       .then((tiles) => {
-        if (tiles && !covered && !parent.aborted && onFootprints) onFootprints(surface(area, tiles, null))
+        if (tiles && !covered && !parent.aborted && onFootprints)
+          onFootprints(surface(area, tiles, null, plans, place))
         return tiles
       }),
+    heightGrid(place, signal, get),
     worldCover(place, signal, decode, get)
       .catch(() => null)
       .finally(() => {
@@ -258,17 +345,28 @@ export async function geography(place, parent, onFootprints, decode = imagePixel
       }),
   ])
   parent.throwIfAborted()
-  return surface(area, tiles, cover)
+  return surface(area, tiles, cover, plans, place, nearby)
 }
-function surface(area, tiles, cover) {
+function surface(area, tiles, cover, plans, place, nearby) {
   const count = tiles?.filter(Boolean).length || 0
   if (!count && !cover) return null
   const sample = sampler(area, tiles, cover)
-  const { bearing, range } = view(sample)
+  const ground = groundPlan(place)
+  if (nearby)
+    ground.heightSource = 'European Commission JRC GHS-BUILT-H ANBH 2018 R2023A, 3 arcsec, CC BY 4.0'
+  for (const tile of plans) {
+    if (!tile) continue
+    for (const building of tile.buildings) ground.buildings.push(building)
+    for (const [kind, paths] of Object.entries(tile.paths)) {
+      ground.paths[kind] ??= []
+      for (const path of paths) ground.paths[kind].push(path)
+    }
+  }
   return {
+    ground,
+    nearby,
+    landUse: sampler(area, tiles, null, true),
     sample,
-    bearing,
-    range,
     count,
     cover: !!cover,
     metres: area.metres,

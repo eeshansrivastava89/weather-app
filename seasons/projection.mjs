@@ -1,3 +1,5 @@
+import { bounds, rise, supportedParts } from './buildings.mjs'
+import { simplify, traceGround } from './ground.mjs'
 import { isWater, isWood } from './geography.mjs'
 import { random } from './studio.mjs'
 
@@ -5,13 +7,44 @@ import { random } from './studio.mjs'
 // horizon. Store runs of matching cover once, so playback never samples tiles.
 export const horizon = -48
 const depth = 120
+// Sample along routes in drawing space so thin diagonal lines survive even
+// where one ground row compresses tens of metres. Reserve major corridors.
+function corridors(map) {
+  const mask = new Uint8Array(400 * depth)
+  let weight, x0, y0
+  traceGround(
+    map,
+    (kind) => {
+      weight = kind === 'street' ? 1 : kind === 'road' || kind === 'stream' ? 2 : 3
+    },
+    (x, y, first) => {
+      if (!first) {
+        const n = Math.ceil(Math.max(Math.abs(x - x0), Math.abs(y - y0)))
+        for (let i = 0; i <= n; i++) {
+          const a = Math.floor(x0 + ((x - x0) * i) / n)
+          const b = Math.floor(y0 + ((y - y0) * i) / n) - horizon
+          if (a < 0 || a >= 400 || b < 0 || b >= depth) continue
+          const k = b * 400 + a
+          mask[k] = Math.max(mask[k], weight)
+        }
+      }
+      x0 = x
+      y0 = y
+    },
+  )
+  return mask
+}
+
 export function project(map, seed) {
   const { sample, range, bearing } = map
   const angle = (bearing * Math.PI) / 180,
     cos = Math.cos(angle),
     sin = Math.sin(angle)
   const r = random(seed)
+  const ground = map.ground && simplify(map.ground, range)
+  const mask = corridors({ ground, bearing, range })
   const grid = new Uint16Array(400 * depth)
+  const zones = new Uint8Array(grid.length)
   const runs = [],
     shore = [],
     ripples = [],
@@ -20,6 +53,7 @@ export function project(map, seed) {
     fields = 0,
     bare = 0,
     water = 0,
+    ocean = 0,
     urban = 0
   for (let y = 0; y < depth; y++) {
     const b = ((y - 46) * range) / 48
@@ -27,8 +61,14 @@ export function project(map, seed) {
       const a = ((x - 200) * range) / 200
       const code = sample(a * cos - b * sin, a * sin + b * cos)
       grid[y * 400 + x] = code
+      if (isWater(code) || code === 31) mask[y * 400 + x] = 4
+      if (code === 81) ocean++
       if (isWater(code)) water++
-      if (code === 50 || code >= 256) urban++
+      if (code === 50 || code >= 256) {
+        urban++
+        const use = map.landUse?.(a * cos - b * sin, a * sin + b * cos)
+        if (use >= 51 && use <= 54) zones[y * 400 + x] = use
+      }
       if (isWood(code)) trees++
       if (code === 40) fields++
       if (code === 60 || code === 20) bare++
@@ -40,7 +80,7 @@ export function project(map, seed) {
     for (let x = 0; x <= 400; x++) {
       const i = y * 400 + x
       let code = grid[i]
-      if (code >= 256) code = 50
+      if (code >= 256 || code === 50) code = zones[i] || 50
       if (code === 81) code = 80
       if (isWater(code) && x < 400) {
         if (
@@ -68,6 +108,8 @@ export function project(map, seed) {
   // Use the union of rasterized polygons, so overlapping parts count only once.
   const radius = Math.min(1000, map.metres * 0.48)
   const blocks = new Map()
+  const pick = random(seed + 117)
+  const blockAt = (x, y) => Math.floor(x / 6) + Math.floor(y / 4) * 100
   let total = 0,
     built = 0
   for (let j = -120; j < 120; j++)
@@ -78,61 +120,84 @@ export function project(map, seed) {
       total++
       if (code >= 256) built++
     }
-  // Retain each block's tallest mapped sample. Survey an inner square at
-  // footprint resolution even where the projection compresses the ground.
-  const step = map.metres / 512
-  if (map.count)
-    for (let j = 0; j < 1024; j++) {
-      const south = (j + 0.5 - map.offsetY * 512) * step
-      for (let i = 0; i < 1024; i++) {
-        const east = (i + 0.5 - map.offsetX * 512) * step
-        const x = 200 + ((east * cos + south * sin) * 200) / range
-        const y = -2 + ((-east * sin + south * cos) * 48) / range
-        if (x < 0 || x >= 400 || y < horizon || y >= horizon + depth) continue
-        const code = sample(east, south)
-        if (code < 256) continue
-        const key = Math.floor(x / 6) + Math.floor(y / 4) * 100
-        const meters = (code - 256) * 3
-        let block = blocks.get(key)
-        if (!block) {
-          block = { x, y, meters, n: 0 }
-          blocks.set(key, block)
-        }
-        block.n += (step * step) / 26
-        if (meters > block.meters) Object.assign(block, { x, y, meters })
-      }
-    }
-  for (const { x, y, meters, n } of blocks.values()) {
-    // Sparse, low-rise blocks leave visible gaps between roofs.
-    if (meters < 12 && n < 9) continue
-    const w = Math.min(10, 1.5 + Math.sqrt(n) * 0.46)
-    const h = 1.8 + Math.min(121, Math.pow(meters, 0.92) * 0.48)
-    objects.push({ kind: 'building', x, y, w, h, seed: r() * 1e8 })
+  // Pick a real outline per small screen cell, before discarding the full
+  // survey. Favor prominent roofs, with seeded variation among similar ones.
+  if (ground) ground.buildings = []
+  const candidates = []
+  for (const building of map.ground?.buildings || []) {
+    const { east, south, width, depth: length } = bounds(building.rings[0])
+    const x = 200 + ((east * cos + south * sin) * 200) / range
+    const y = -2 + ((-east * sin + south * cos) * 48) / range
+    if (x < 0 || x >= 400 || y < horizon || y >= horizon + depth) continue
+    const occupied = mask[(Math.floor(y) - horizon) * 400 + Math.floor(x)]
+    if (occupied === 4 || (occupied >= 2 && building.height < 12)) continue
+    const score = (building.height ?? 5) + 0.16 * Math.min(65, Math.sqrt(width * length)) + 4 * pick()
+    candidates.push({ x, y, east, south, width, length, score, building })
   }
-  // In built-up areas without detailed polygons draw flat roof texture
-  // rather than assigning guessed tower heights or inflating the footprint count.
-  for (let y = 0; y < depth; y += 6)
-    for (let x = 0; x < 400; x += 8) {
+  for (const item of supportedParts(candidates)) {
+    const key = blockAt(item.x, item.y)
+    if (item.score > (blocks.get(key)?.score ?? 0)) blocks.set(key, item)
+  }
+  function retain({ x, y, east, south, building }, order) {
+    const nearby = building.height == null ? (map.nearby?.(east, south) ?? null) : null
+    const zone = map.landUse?.(east, south)
+    const outline = { ...building, nearby }
+    if (zone >= 51 && zone <= 54) outline.zone = zone
+    const index = ground.buildings.push(outline) - 1
+    objects.push({
+      kind: 'building',
+      x,
+      y,
+      index,
+      h: rise(outline),
+      seed: pick() * 1e8,
+      ...(order != null && { order }),
+    })
+  }
+  for (const item of blocks.values()) {
+    retain(item)
+    for (const part of item.parts || []) retain(part, item.y)
+  }
+  // In the tightly compressed ground plane a square block could cross several
+  // streets. Trim low roofs on either side of the sampled footprint.
+  function roofWidth(x, y, w) {
+    const row = Math.floor(y) - horizon
+    const col = Math.floor(x)
+    const index = row * 400 + col
+    if (mask[index] >= 2 || mask[index - 400] >= 3 || mask[index - 800] === 4) return 0
+    if (mask[index] === 1) w = Math.min(w, 3.5)
+    for (let i = 1; i < w / 2; i++) {
+      if (col < i || col + i >= 400 || mask[index - i] >= 2 || mask[index + i] >= 2) return i * 2 - 0.5
+    }
+    return w
+  }
+  // With only built cover, draw a low texture. Keep it out of both the
+  // outline survey and the footprint density calculation.
+  for (let y = 0; y < depth; y += 5)
+    for (let x = 0; x < 400; x += 7) {
       const col = Math.floor(x + r() * 5),
         row = Math.floor(y + r() * 4)
-      if (
-        col >= 400 ||
-        grid[row * 400 + col] !== 50 ||
-        blocks.has(Math.floor(col / 6) + Math.floor((row + horizon) / 4) * 100)
-      )
-        continue
+      const code = grid[row * 400 + col]
+      if (col >= 400 || (code !== 50 && code < 256) || blocks.has(blockAt(col, row + horizon))) continue
+      const w = roofWidth(col, row + horizon, 2 + r() * 4)
+      if (w < 1.5) continue
+      const a = ((col - 200) * range) / 200,
+        b = ((row - 46) * range) / 48
+      const nearby = map.nearby?.(a * cos - b * sin, a * sin + b * cos)
       objects.push({
         kind: 'roof',
         x: col,
         y: row + horizon,
-        w: 2 + r() * 4,
-        h: 2 + r() * 3,
+        w,
+        h: nearby ? Math.min(8, nearby * 0.39) : 1.5 + r() * 1.8,
+        ...(nearby && { nearby }),
         seed: r() * 1e8,
       })
     }
   for (let j = 0; j < 2600; j++) {
     const x = Math.floor(r() * 400),
       y = Math.floor(r() * depth)
+    if (mask[y * 400 + x] === 2 || mask[y * 400 + x] === 3) continue
     const code = grid[y * 400 + x]
     const kind = isWood(code)
       ? 'tree'
@@ -140,16 +205,26 @@ export function project(map, seed) {
         ? 'scrub'
         : code === 40
           ? 'crop'
-          : code === 30
+          : code === 30 || code === 31
             ? 'grass'
             : null
-    if (kind) objects.push({ kind, x, y: horizon + y, h: 4 + r() * 12, seed: r() * 1e8 })
+    if (!kind) continue
+    let h = 4 + r() * 12
+    // Keep near-bank trees from concealing an entire narrow waterway.
+    for (let i = 1; i <= Math.min(y, h); i++) {
+      if (mask[(y - i) * 400 + x] >= 3) {
+        h = i
+        break
+      }
+    }
+    if (h >= 3) objects.push({ kind, x, y: horizon + y, h, seed: r() * 1e8 })
   }
-  objects.sort((a, b) => a.y - b.y || a.x - b.x)
+  objects.sort((a, b) => (a.order ?? a.y) - (b.order ?? b.y))
   const land = Math.max(1, grid.length - water)
   return {
     bearing,
     range,
+    ground,
     centerWater: isWater(sample(0, 0)),
     count: map.count,
     cover: map.cover,
@@ -159,6 +234,7 @@ export function project(map, seed) {
     bare: bare / land,
     fields: fields / land,
     urban: urban / land,
+    ocean: ocean / grid.length,
     water: water / grid.length,
     runs,
     shore,

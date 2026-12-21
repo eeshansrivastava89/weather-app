@@ -1,0 +1,530 @@
+// Headless local integration. Every browser request is intercepted. The SDK,
+// current interval and recent weather are test doubles, the maps are real packs.
+const { chromium, webkit } = require('playwright-core')
+const assert = require('node:assert/strict')
+const { readFileSync, mkdirSync } = require('node:fs')
+const { resolve, extname } = require('node:path')
+const { gzipSync, gunzipSync } = require('node:zlib')
+const root = resolve(__dirname, '..')
+const site = 'https://weather.test'
+const read = (name) => readFileSync(resolve(root, name))
+const html = read('dist/index.html').toString()
+assert.doesNotMatch(html, /phc_|posthog\.init|weather-api\.eeshans\.com/)
+const local = html.replace(
+  '</head>',
+  ['recent', 'current', 'air'].map((k) => '<meta name="' + k + '-api" content="/v1/' + k + '">').join('') +
+    '</head>',
+)
+const mock = local.replace(
+  '</head>',
+  () =>
+    '<script data-ph-key="test" data-ph-host="https://proxy.invalid" data-ph-ui-host="https://ui.invalid" data-ph-allowed-hosts="weather.test">' +
+    read('tools/analytics.js') +
+    '</script></head>',
+)
+
+// Exercise both the queue and the configured final before_send hook. Include
+// automatic properties that would disclose the location without filtering.
+function mockSDK() {
+  const queue = window.posthog
+  const config = queue._i[0][1]
+  window.events = []
+  const sdk = (window.posthog = {
+    onSessionId(cb) {
+      cb('test')
+    },
+    capture(name, props) {
+      const event = config.before_send({
+        event: name,
+        properties: {
+          ...props,
+          $current_url: location.href,
+          $referrer: location.href,
+          $set_once: { initial: location.href },
+          $session_id: 'test',
+          distinct_id: 'test',
+        },
+      })
+      if (event) window.events.push(event)
+    },
+  })
+  sdk.capture('$pageview')
+  for (const [method, ...args] of queue) sdk[method](...args)
+}
+
+async function run(engine, output) {
+  const { sampleCurrent } = await import('../test/current-samples.mjs')
+  const { sampleRecent } = await import('../test/recent-samples.mjs')
+  const { dailyRows } = await import('../clock/feed.mjs')
+  const now = new Date(JSON.parse(gunzipSync(read('dist/seasons/starter/mumbai.bin'))).saved)
+  now.setUTCHours(12, 7, 0, 0)
+  const recent = dailyRows(sampleRecent('UTC', now).daily).map((d) => ({ ...d, t: 12 }))
+  const browser = await engine.launch({ headless: true })
+  const name = engine.name()
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: 'light',
+      reducedMotion: 'reduce',
+      serviceWorkers: 'block',
+    })
+    page.setDefaultTimeout(20000)
+    await page.clock.setFixedTime(now)
+    await page.addInitScript(() => {
+      window.exportsRequested = []
+      // The app clicks a detached link. Observe the request without writing to Downloads.
+      const url = URL.createObjectURL
+      let file
+      URL.createObjectURL = (blob) => {
+        file = blob
+        return url.call(URL, blob)
+      }
+      const click = HTMLAnchorElement.prototype.click
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) {
+          const format = this.download.split('.').at(-1)
+          window.exportsRequested.push(format)
+          if (format === 'json') window.savedYear = file.text().then(JSON.parse)
+          if (format === 'png') window.savedPrint = createImageBitmap(file)
+        } else click.call(this)
+      }
+    })
+    const errors = [],
+      unexpected = [],
+      requests = []
+    page.on('pageerror', (e) => {
+      console.error(e.message)
+      errors.push(e.message)
+    })
+    let deliverArchive
+    const lateArchive = new Promise((resolve) => {
+      deliverArchive = resolve
+    })
+    let instrumented = false,
+      holdCurrent,
+      failCurrent = false
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      const path = url.pathname
+      requests.push(path)
+      if (instrumented && url.href === 'https://proxy.invalid/static/array.js')
+        return route.fulfill({ contentType: 'text/javascript', body: '(' + mockSDK.toString() + ')()' })
+      if (url.origin === site) {
+        if (path === '/')
+          return route.fulfill({ contentType: 'text/html', body: instrumented ? mock : local })
+        const point = Object.fromEntries([...url.searchParams].map(([k, v]) => [k, Number(v)]))
+        if (path === '/v1/air') {
+          if (point.latitude !== 46.68387) return route.fulfill({ status: 503, body: '' })
+          await lateArchive
+          const through = now.toISOString().slice(0, 10)
+          const start = new Date(+now - 364 * 86400000).toISOString().slice(0, 10)
+          const hours = {
+            [start + 'T12:00']: { temperature: { low: 8, t: 11, high: 12 }, cloud: 9, precip: 0, code: 0 },
+          }
+          return route.fulfill({
+            body: gzipSync(
+              JSON.stringify({ point, timezone: 'UTC', through, hours, fetched: now.toISOString() }),
+            ),
+          })
+        }
+        if (path === '/v1/current') {
+          if (holdCurrent) await holdCurrent
+          if (failCurrent) return route.fulfill({ status: 429, body: '' })
+          return route.fulfill({ json: { point, doc: sampleCurrent(+now) } })
+        }
+        if (path === '/v1/recent')
+          return route.fulfill({ body: gzipSync(JSON.stringify({ point, rows: recent, timezone: 'UTC' })) })
+        if (/^\/(clock|seasons)\/[a-z0-9_./-]+$|^\/favicon.svg$/.test(path)) {
+          const type = { '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }[
+            extname(path)
+          ]
+          return route.fulfill({ contentType: type || 'application/octet-stream', body: read('dist' + path) })
+        }
+      }
+      if (url.hostname === 'geocoding-api.open-meteo.com') return route.fulfill({ json: { results: [] } })
+      unexpected.push(url.hostname + path)
+      return route.abort()
+    })
+    const ready = () =>
+      page.waitForFunction(
+        () =>
+          document.querySelector('#plot').getAttribute('aria-valuemax') === '365' &&
+          !document.querySelector('#story').hasAttribute('aria-busy'),
+      )
+    const capture = async (label) => {
+      if (output) await page.screenshot({ path: resolve(output, name + '-' + label + '.png') })
+    }
+    // The first root visit starts from real archived data while the
+    // synthetic current reading is deliberately held back.
+    instrumented = true
+    let resume
+    const hold = () => {
+      holdCurrent = new Promise((resolve) => {
+        resume = () => {
+          holdCurrent = null
+          resolve()
+        }
+      })
+    }
+    hold()
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto(site + '/')
+    await page.waitForSelector('#story.opening')
+    const cityName = () => page.locator('#city').textContent()
+    const shownDate = () => page.locator('#hubDay').textContent()
+    assert.equal(await cityName(), 'Interlaken')
+    const localTime = () => page.locator('#localTime').textContent()
+    assert.match(await localTime(), /^Now 13:07 (GMT\+1|CET)$/)
+    const firstDay = await shownDate()
+    assert.match(await page.locator('#condition').innerText(), /Archive/)
+    await page.waitForTimeout(1200)
+    await capture('intro')
+    await page.waitForSelector('.opening', { state: 'detached' })
+    assert.equal(await shownDate(), firstDay)
+    assert.match(await page.locator('#condition').innerText(), /Archive/)
+    resume()
+    await ready()
+    assert.equal(await page.locator('#play span').textContent(), 'Play year')
+    assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '365')
+    assert.match(await localTime(), /^Now 12:07 (UTC|GMT)$/)
+    assert.match(await page.locator('#condition').innerText(), /As of 12:00/)
+    assert.deepEqual(await page.evaluate(() => window.events.map((e) => e.event).sort()), [
+      '$pageview',
+      'clock_ready',
+      'history_loaded',
+    ])
+    const pick = async (city) => {
+      await page.locator('#place').tap()
+      await page.locator('#matches button').filter({ hasText: city }).first().tap()
+    }
+    // Run offline through the actual seasonal changes in the starter.
+    const replayRequests = requests.length
+    await page.context().setOffline(true)
+    const play = page.locator('#play')
+    const value = async () => Number(await page.locator('#plot').getAttribute('aria-valuenow'))
+    const panel = page.locator('#comparison')
+    const top = async () => (await page.locator('#plot').boundingBox()).y
+    const initialY = await top()
+    await play.tap()
+    await panel.waitFor({ state: 'visible' })
+    await page.waitForTimeout(425)
+    assert.match(await page.locator('#delta').innerText(), /^(?:[+−]|Snow |Greener|Less green)/)
+    assert.ok(
+      await panel.evaluate((p) => {
+        const face = p.getBoundingClientRect()
+        return [...p.querySelectorAll('#delta, #measure, span, b')].every((el) => {
+          const box = el.getBoundingClientRect()
+          return box.left >= face.left && box.right <= face.right && el.scrollWidth <= el.clientWidth + 1
+        })
+      }),
+      'comparison fits the dial',
+    )
+    const explanation = await panel.innerText()
+    const held = await value()
+    assert.ok(held > 27 && held < 365)
+    assert.ok(Math.abs((await top()) - initialY) < 1, 'dial shifted during comparison')
+    deliverArchive()
+    await capture('replay')
+    await play.tap()
+    await page.waitForTimeout(350)
+    assert.equal(await value(), held)
+    assert.equal(await panel.innerText(), explanation)
+    assert.equal(await page.locator('#refinement').textContent(), '')
+    assert.equal(await panel.locator('svg').isVisible(), false)
+    assert.equal(await play.innerText(), 'Continue')
+    await play.tap()
+    await page.waitForFunction(
+      (n) => Number(document.querySelector('#plot').getAttribute('aria-valuenow')) > n,
+      held,
+    )
+    await page.waitForFunction(() => document.querySelector('#play span').textContent === 'Play year')
+    assert.equal(await value(), 365)
+    assert.equal(await panel.isVisible(), false)
+    assert.equal(await page.locator('#when').getAttribute('aria-live'), 'polite')
+    assert.equal((await page.locator('.afterimage').count()) <= 1, true)
+    assert.equal(await page.evaluate(() => window.events.some((e) => e.event === 'season_compared')), false)
+    assert.equal(requests.length, replayRequests)
+    await page.context().setOffline(false)
+    await page.waitForFunction(() =>
+      document.querySelector('#refinement').textContent.includes('1 older day'),
+    )
+    await play.tap()
+    await page.waitForTimeout(1150)
+    await page.locator('#plot').press('Home')
+    assert.equal(await value(), 1)
+    assert.match(await page.locator('#airNote').textContent(), /Open-Meteo archive.*NASA POWER.*9%/)
+    assert.equal(await play.innerText(), 'Continue')
+    const chosen = await shownDate()
+    await pick('Mumbai')
+    await page.waitForSelector('.globe')
+    await page.waitForTimeout(1100)
+    await capture('flight')
+    await ready()
+    assert.equal(await cityName(), 'Mumbai')
+    assert.equal(await page.locator('.opening').count(), 1)
+    assert.equal(await shownDate(), chosen)
+    await page.waitForSelector('.globe', { state: 'detached' })
+    await page.waitForSelector('.opening', { state: 'detached' })
+    await page.waitForTimeout(650)
+    assert.equal(await shownDate(), chosen)
+    assert.equal(await play.innerText(), 'Continue')
+    await page.reload()
+    await ready()
+    assert.equal(await cityName(), 'Mumbai')
+    assert.equal(await page.locator('.opening').count(), 1)
+    assert.equal(await play.innerText(), 'Play year')
+    assert.equal(await value(), 365)
+    await page.waitForSelector('.opening', { state: 'detached' })
+    await page.waitForTimeout(650)
+    assert.equal(await value(), 365)
+    assert.equal(await page.evaluate(() => window.events.some((e) => e.event === 'replay_started')), false)
+    hold()
+    await pick('Seattle')
+    await page.waitForSelector('.globe')
+    await page.waitForSelector('.globe', { state: 'detached' })
+    assert.equal(await cityName(), 'Mumbai')
+    assert.match(await page.locator('#insight').textContent(), /Loading Seattle/)
+    resume()
+    await ready()
+    assert.equal(await cityName(), 'Seattle')
+    assert.equal(await page.locator('.opening').count(), 1)
+    await pick('Bellevue')
+    await page.waitForSelector('.globe')
+    await page.locator('#plot').press('ArrowLeft')
+    await ready()
+    assert.equal(await cityName(), 'Bellevue')
+    assert.equal(await page.locator('.globe').count(), 0)
+    failCurrent = true
+    await pick('Cairo')
+    await page.waitForSelector('#retry')
+    assert.equal(await cityName(), 'Bellevue')
+    assert.equal(await page.locator('.globe').count(), 0)
+    failCurrent = false
+    await page.evaluate(() => localStorage.clear())
+    await page.goto(site + '/')
+    await page.waitForSelector('.opening')
+    await ready()
+    assert.equal(await play.innerText(), 'Play year')
+    await play.tap()
+    assert.equal(await page.locator('.opening').count(), 0)
+    assert.equal(await play.innerText(), 'Pause')
+    assert.equal(await value(), 1)
+    assert.equal(
+      await page.evaluate(() => window.events.filter((e) => e.event === 'replay_started').length),
+      1,
+    )
+    await page.locator('#reset').tap()
+    assert.equal(await value(), 365)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    instrumented = false
+    const localStart = requests.length
+    await page.goto(site + '/?city=seattle')
+    await ready()
+    assert.equal(await page.evaluate(() => !!window.weatherCapture || !!window.posthog), false)
+    assert.ok(!requests.slice(localStart).includes('/static/array.js'))
+    instrumented = true
+    await page.goto(site + '/?city=mumbai#01234')
+    await ready()
+    const choose = async (city) => {
+      await page.locator('#place').tap()
+      await page.locator('#matches button').filter({ hasText: city }).first().tap()
+      await page.waitForFunction((city) => document.querySelector('#city').textContent === city, city)
+      await ready()
+    }
+    const events = () => page.evaluate(() => window.events)
+    const names = async () => (await events()).map((row) => row.event)
+    assert.deepEqual((await names()).sort(), ['$pageview', 'clock_ready', 'history_loaded'])
+    await choose('Interlaken')
+    assert.equal(await page.locator('.globe,.opening').count(), 0)
+    const plot = page.locator('#plot')
+    await plot.press('Home')
+    await page.waitForFunction(() => window.events.some((e) => e.event === 'date_examined'))
+    const network = requests.length
+    await page.context().setOffline(true)
+    for (let i = 0; i < 3; i++) await plot.press('PageUp')
+    await page.waitForFunction(() => window.events.some((e) => e.event === 'season_compared'))
+    await capture('clock')
+    await page.locator('#showArt').tap()
+    assert.equal(await page.locator('#motion').textContent(), 'Play')
+    await page.locator('#artAction').tap()
+    const label = await page.locator('#sheet canvas').getAttribute('aria-label')
+    assert.match(label, /Interlaken/)
+    assert.match(label, /Missing visibility/)
+    await capture('print')
+    await page.locator('#artAction').tap()
+    await page.waitForFunction(() => window.exportsRequested.includes('png'))
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
+    await page.locator('#play').tap()
+    await page.waitForTimeout(2150)
+    assert.equal((await names()).filter((n) => n === 'date_examined').length, 2)
+    await page.locator('#play').tap()
+    await page.locator('#sources').tap()
+    await page.locator('#saveScene').click()
+    assert.deepEqual(await page.evaluate(() => window.exportsRequested), ['png', 'json'])
+    await page.keyboard.press('Escape')
+    await plot.press('Home')
+    for (let i = 0; i < 3; i++) await plot.press('PageUp')
+    async function compare(dark) {
+      const checks = await page.evaluate(require('../test/render-check.cjs'), dark)
+      console.log(name, dark ? 'New York' : 'Interlaken', 'offline comparison', checks)
+      for (const key of ['clock', 'print', 'mounted', 'scrub', 'independent', 'pause']) {
+        assert.ok(checks[key].mean < 0.01 && checks[key].max <= 8, key)
+      }
+      assert.ok(checks.animation.mean > checks.mounted.mean)
+      assert.equal(checks.resized, 640)
+    }
+    await compare(false)
+    assert.equal(requests.length, network)
+    await page.context().setOffline(false)
+    await choose('Mumbai')
+    const first = await events()
+    assert.equal(first.filter((e) => e.event === 'location_explored').at(-1).properties.transfer, 'other')
+    const before = requests.filter((p) => p !== '/v1/air').length
+    await choose('Interlaken')
+    await choose('Mumbai')
+    assert.equal(requests.filter((p) => p !== '/v1/air').length, before, 'warm selection repeated a request')
+    await page.locator('#place').tap()
+    await page.locator('#query').fill('Sensitive test city')
+    await page.locator('#query').press('Enter')
+    await page.waitForFunction(() => document.querySelector('#matches').textContent.includes('No match'))
+    await page.locator('#search .close').tap()
+    await page.locator('#theme').tap()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.waitForTimeout(250)
+    await capture('compact')
+    const box = await page.locator('#transport').boundingBox()
+    assert.ok(box.y + box.height <= 640 && box.x >= 0 && box.x + box.width <= 320, JSON.stringify(box))
+    const log = await events()
+    const count = (key) => log.filter((e) => e.event === key).length
+    for (const event of [
+      'clock_ready',
+      'season_compared',
+      'place_compared',
+      'methods_opened',
+      'replay_started',
+      'print_viewed',
+      'landscape_opened',
+      'experience_error',
+    ])
+      assert.equal(count(event), 1, event)
+    assert.equal(count('location_explored'), 4)
+    assert.deepEqual(
+      log.filter((e) => e.event === 'export_requested').map((e) => e.properties.format),
+      ['png', 'scene'],
+    )
+    assert.doesNotMatch(
+      JSON.stringify(log),
+      /Mumbai|Interlaken|01234|Sensitive|2026-|latitude|longitude|\?city/i,
+    )
+    assert.deepEqual(unexpected, [])
+    assert.deepEqual(errors, [])
+    console.log(
+      name,
+      'mock journey',
+      log.map((e) => e.event),
+    )
+    for (const city of ['Mumbai', 'Interlaken', 'New York']) {
+      if (city !== 'Mumbai') await choose(city)
+      if (city === 'New York') await capture('dense')
+      await performanceCheck(page, city)
+    }
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.context().setOffline(true)
+    const denseRequests = requests.length
+    await plot.press('Home')
+    for (let i = 0; i < 3; i++) await plot.press('PageUp')
+    await page.locator('#showArt').tap()
+    await page.locator('#artAction').tap()
+    await page.locator('#artAction').tap()
+    await page.waitForFunction(() => window.exportsRequested.length === 3)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.locator('#sources').tap()
+    await page.locator('#saveScene').click()
+    await page.keyboard.press('Escape')
+    await compare(true)
+    assert.equal(requests.length, denseRequests)
+    assert.deepEqual(unexpected, [])
+    assert.deepEqual(errors, [])
+  } finally {
+    await browser.close()
+  }
+}
+
+async function performanceCheck(page, city) {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.waitForTimeout(300)
+  const plot = page.locator('#plot')
+  await plot.scrollIntoViewIfNeeded()
+  await plot.evaluate((el) => {
+    window.sampleTaps = new AbortController()
+    window.touchTimes = []
+    el.addEventListener(
+      'pointerdown',
+      () => {
+        const start = performance.now()
+        requestAnimationFrame(() => window.touchTimes.push(performance.now() - start))
+      },
+      { capture: true, signal: window.sampleTaps.signal },
+    )
+  })
+  const box = await plot.boundingBox()
+  for (let i = 0; i < 12; i++) {
+    const angle = (i * Math.PI) / 6
+    await page.touchscreen.tap(
+      box.x + box.width * (0.5 + 0.37 * Math.cos(angle)),
+      box.y + box.height * (0.5 + 0.37 * Math.sin(angle)),
+    )
+  }
+  const timing = await page.evaluate(async () => {
+    window.sampleTaps.abort()
+    const tick = () => new Promise(requestAnimationFrame)
+    const summary = (values) => {
+      const sorted = values.sort((a, b) => a - b)
+      const at = (q) => Math.round(sorted[Math.ceil(sorted.length * q) - 1] * 10) / 10
+      return { samples: values.length, median: at(0.5), p95: at(0.95) }
+    }
+    const plot = document.querySelector('#plot')
+    plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
+    const frame = [],
+      work = []
+    let last = await tick()
+    for (let i = 0; i < 40; i++) {
+      const start = performance.now()
+      plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+      work.push(performance.now() - start)
+      const time = await tick()
+      frame.push(time - last)
+      last = time
+    }
+    const motion = []
+    for (let i = 0; i < 50; i++) {
+      const time = await tick()
+      motion.push(time - last)
+      last = time
+    }
+    return {
+      tapToFrameMs: summary(window.touchTimes),
+      stepMs: summary(work),
+      steppingFrameMs: summary(frame),
+      ambientRafMs: summary(motion),
+    }
+  })
+  console.log(city, '390x844 DPR 2', timing)
+}
+
+async function main() {
+  const output = process.argv[2]
+  if (output) mkdirSync(output, { recursive: true })
+  for (const engine of [webkit, chromium]) await run(engine, output)
+}
+main().catch((e) => {
+  console.error(e)
+  process.exitCode = 1
+})

@@ -1,4 +1,4 @@
-// Read the polygon subset of Mapbox Vector Tiles v2. Coordinates are tile-local,
+// Read the point, line and polygon subsets of Mapbox Vector Tiles v2. Coordinates are tile-local,
 // delta encoded and zigzag signed. Keep holes and clipped rings together.
 const decoder = new TextDecoder()
 function int(reader) {
@@ -31,7 +31,7 @@ function fields(data, visit) {
   }
 }
 const signed = (n) => (n >>> 1) ^ -(n & 1)
-function rings(data) {
+function decodePaths(data) {
   let x = 0,
     y = 0,
     ring
@@ -42,7 +42,7 @@ function rings(data) {
       type = command & 7,
       count = command >>> 3
     if (type === 7) continue
-    if (type !== 1 && type !== 2) throw Error('Invalid tile polygon')
+    if (type !== 1 && type !== 2) throw Error('Invalid tile path')
     for (let i = 0; i < count; i++) {
       if (type === 1) {
         ring = []
@@ -55,13 +55,13 @@ function rings(data) {
   }
   return paths
 }
-export function polygons(bytes, draw) {
-  features(bytes, draw, false)
+export function polygons(bytes, draw, lines) {
+  features(bytes, draw, false, lines)
 }
 export function cityPoints(bytes, draw) {
   features(bytes, draw, true)
 }
-function features(bytes, draw, points) {
+function features(bytes, draw, points, lines) {
   fields(bytes, (tag, data) => {
     if (tag !== 3) return
     let name,
@@ -77,7 +77,10 @@ function features(bytes, draw, points) {
       else if (id === 5) extent = v
     })
     if (extent <= 0) return
-    if (points ? name !== 'place' : !['building', 'water', 'landcover'].includes(name)) return
+    const linear = name === 'transportation' || name === 'waterway'
+    const polygon = ['building', 'water', 'landcover', 'landuse', 'park'].includes(name)
+    if (points ? name !== 'place' : !(polygon || (linear && lines))) return
+    const emit = linear ? lines : draw
     const columns = keys.map((k) => decoder.decode(k))
     const attrs = values.map((bytes) => {
       let a
@@ -93,7 +96,7 @@ function features(bytes, draw, points) {
         if (id === 3) type = v
         if (id === 4) geometry = v
       })
-      if (type !== (points ? 1 : 3) || !geometry) continue
+      if (type !== (points ? 1 : linear ? 2 : 3) || !geometry) continue
       const props = Object.create(null)
       if (tags) {
         const reader = { data: tags, pos: 0 }
@@ -103,7 +106,7 @@ function features(bytes, draw, points) {
           props[key] = value
         }
       }
-      draw(name, props, rings(geometry), extent)
+      emit(name, props, decodePaths(geometry), extent)
     }
   })
 }

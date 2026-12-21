@@ -7,6 +7,8 @@ export function usage() {
     r2Bytes: 0,
     budgetCalls: 0,
     nasaGate: 0,
+    stationGate: 0,
+    stationCalls: 0,
     openCalls: 0,
     openUnits: 0,
     nasaCalls: 0,
@@ -34,7 +36,7 @@ export function recordUsage(env, { kind, point }, counts, started, joined, respo
       status: response?.status ?? 500,
       ...counts,
       workerCalls: 1,
-      objectCalls: 1 + counts.budgetCalls + counts.nasaGate,
+      objectCalls: 1 + counts.budgetCalls + counts.nasaGate + counts.stationGate,
       hits: Number(cache === 'HIT'),
       joins: Number(joined),
       failures: Number(!response?.ok),
@@ -49,7 +51,9 @@ export function weatherSource(kind, counts, upstream) {
   return async (...args) => {
     counts.openCalls++
     // Estimated Open-Meteo weight. Daily + current fields both count.
-    counts.openUnits += kind === 'recent' ? ((13 / 10) * 90) / 14 : 1
+    if (kind === 'air')
+      counts.openUnits += Math.max(1, (Number(new URL(args[0]).searchParams.get('past_days')) + 1) / 14)
+    else counts.openUnits += kind === 'recent' ? ((13 / 10) * 90) / 14 : 1
     try {
       return await upstream(...args)
     } catch (error) {

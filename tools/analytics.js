@@ -8,29 +8,101 @@
   // Portfolio PostHog loader. Queue events while the proxy serves the SDK.
   // prettier-ignore
   !function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.async=!0,p.src=s.api_host.replace(/\/$/, "")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="capture identify alias people.set people.set_once set_config register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled onFeatureFlags getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures getActiveMatchingSurveys onSessionId".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[])
+  // The proxy and project match the portfolio. The clock accepts only
+  // fixed event names and categories. SDK URL and person fields can contain
+  // search parameters even when a DOM element is excluded from autocapture.
+  const loading = {
+    history: ['short', 'comparable', 'full'],
+    load: ['under_1s', '1_3s', '3_10s', 'over_10s'],
+  }
+  const events = {
+    $pageview: {},
+    nav_clicked: { target: ['portfolio'], placement: ['header', 'footer'], source_path: ['/'] },
+    clock_ready: loading,
+    location_explored: { ...loading, input: ['suggestion', 'search', 'zip'], transfer: ['other', 'none'] },
+    history_loaded: { ...loading, landscape: ['complete', 'partial'] },
+    date_examined: { input: ['dial', 'step', 'keyboard', 'pause'] },
+    season_compared: { separation: ['90_179', '180_plus'] },
+    place_compared: {},
+    replay_started: {},
+    methods_opened: {},
+    landscape_opened: {},
+    print_viewed: {},
+    export_requested: { format: ['png', 'scene'] },
+    experience_error: { category: ['search', 'no_match', 'weather', 'limit', 'history', 'export'] },
+  }
+  function categories(name, props) {
+    if (!Object.hasOwn(events, name)) return null
+    const safe = {}
+    for (const [key, values] of Object.entries(events[name])) {
+      if (!values.includes(props?.[key])) return null
+      safe[key] = props[key]
+    }
+    return safe
+  }
+  function beforeSend(event) {
+    const { event: name, properties: props, uuid, timestamp } = event
+    const safe = categories(name, props)
+    if (!safe) return null
+    // Retain SDK transport, anonymous visitor and session fields. Drop
+    // arbitrary super properties, campaign data, referrers and nested sets.
+    for (const key of [
+      'token',
+      'distinct_id',
+      '$device_id',
+      '$session_id',
+      '$window_id',
+      '$lib',
+      '$lib_version',
+      '$is_identified',
+      '$process_person_profile',
+      '$insert_id',
+    ]) {
+      const value = props?.[key]
+      if (['boolean', 'string', 'number'].includes(typeof value)) safe[key] = value
+    }
+    safe.$current_url = 'https://weather.eeshans.com/'
+    safe.$host = 'weather.eeshans.com'
+    safe.$pathname = '/'
+    safe.$geoip_disable = true
+    safe.renderer = 'scene_v1'
+    safe.layout = window.innerWidth <= 760 ? 'compact' : 'wide'
+    return { event: name, properties: safe, uuid, timestamp }
+  }
   window.posthog.init(phKey, {
     api_host: phHost,
     ui_host: phUiHost,
     person_profiles: 'always',
     capture_pageview: true,
+    capture_pageleave: false,
+    autocapture: false,
+    rageclick: false,
+    capture_performance: false,
+    disable_session_recording: true,
+    disable_surveys: true,
+    disable_external_dependency_loading: true,
+    advanced_disable_flags: true,
+    save_campaign_params: false,
+    save_referrer: false,
+    before_send: beforeSend,
   })
 
-  // Named event capture: any [data-ph-event] click reports to PostHog.
-  // send_instantly flushes the event before a same-tab navigation can cancel it.
+  window.weatherCapture = (name, props, options) => {
+    const safe = categories(name, props)
+    if (safe) window.posthog.capture(name, safe, options)
+  }
   document.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return
     const target = event.target.closest('[data-ph-event]')
-    if (!target || !window.posthog) return
-    const props = { source_path: window.location.pathname }
-    for (const [key, value] of Object.entries(target.dataset)) {
-      if (!key.startsWith('ph') || key === 'phEvent' || value === undefined) continue
-      props[
-        key
-          .slice(2)
-          .replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)
-          .replace(/^_/, '')
-      ] = value
-    }
-    window.posthog.capture(target.dataset.phEvent, props, { send_instantly: true })
+    if (target?.dataset.phEvent !== 'nav_clicked') return
+    window.weatherCapture(
+      'nav_clicked',
+      {
+        source_path: '/',
+        target: target.dataset.phTarget,
+        placement: target.dataset.phPlacement,
+      },
+      { send_instantly: true },
+    )
   })
 })()

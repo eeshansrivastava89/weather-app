@@ -47,8 +47,26 @@ const polygon = Buffer.from(
 export function sample(url) {
   if (url === 'https://tiles.openfreemap.org/planet')
     return JSON.stringify({ tiles: ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'] })
+  if (url.startsWith('https://jrc-ghsl.s3.amazonaws.com/')) return null // Optional height grid offline.
   if (url.endsWith('.pbf')) return polygon
   if (url.includes('terrascope.be/')) return tree
   if (url.includes('elevation-tiles-prod/')) return seaLevel
   throw Error('Unexpected request ' + url)
+}
+
+// A synthetic BigTIFF index followed by equal-sized DEFLATE blocks. Keep
+// offsets above 4 GiB to detect accidental truncation to unsigned 32 bits.
+export function gridSample(value) {
+  const raw = Buffer.alloc(512 * 512 * 4)
+  for (let i = 0; i < raw.length; i += 4) raw.writeFloatLE(value, i)
+  const payload = deflateSync(raw)
+  const start = 2 ** 33
+  return (range) => {
+    const [a, b] = range.slice(6).split('-').map(Number)
+    if (a >= start) return payload
+    const table = Buffer.alloc(b - a + 1)
+    for (let i = 0; i < table.length; i += 8)
+      table.writeBigUInt64LE(BigInt(start + (i / 8) * (payload.length + 8)), i)
+    return table
+  }
 }

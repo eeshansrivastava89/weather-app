@@ -1,4 +1,4 @@
-import { mean } from './math.mjs'
+import { mean, clamp } from './math.mjs'
 const tau = 2 * Math.PI
 const month = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ')
 const mono = 'ui-monospace,Menlo,monospace'
@@ -28,7 +28,6 @@ export function geometry(days) {
       a,
       from: at(radius(d.low)),
       to: at(radius(d.high)),
-      middle: at(radius(d.t)),
       line: at(radius(mean(days.slice(Math.max(0, i - 6), i + 1).map((d) => d.t)))),
       rainFrom: at(92),
       rainTo: at(92 - 32 * Math.sqrt(d.rain / peak)),
@@ -87,7 +86,7 @@ export function dial(canvas) {
     points.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)))
     ctx.stroke()
   }
-  function setup(geo, metric, dark) {
+  function setup(geo, metric, dark, archived = false) {
     theme = dark
       ? ['#f1e5ce', '#201d18', '#c7bdaf', '#ed9676', '#80bfd2', '#f7ebd92f']
       : ['#2b241e', '#f9f3e6', '#615448', '#a63c22', '#316578', '#3e403631']
@@ -155,20 +154,96 @@ export function dial(canvas) {
         ctx.fillRect(p[0] - 13, p[1] - 8, 26, 16)
         text(t + '°', p, 11, soft)
       }
+    // Anchor today outside the month labels, clear of the movable hand.
+    ctx.save()
+    ctx.translate(...hub)
+    ctx.rotate(rows.at(-1).a)
+    const half = small ? 14 : 10
+    ctx.beginPath()
+    ctx.moveTo(0, -292)
+    ctx.lineTo(-half, -308)
+    ctx.lineTo(half, -308)
+    ctx.closePath()
+    ctx.fillStyle = dark ? '#ff5144' : '#c81a20'
+    if (!archived) ctx.fill()
+    ctx.strokeStyle = paper
+    ctx.lineWidth = 2
+    if (!archived) ctx.stroke()
+    ctx.restore()
     ctx = c
     c.setTransform(res / 620, 0, 0, res / 620, 0, 0)
   }
-  function draw({ geo, index }) {
+  function draw({ geo, index, reveal = 1, position = index, replayFrom, comparing }) {
     if (!theme) return
-    const [ink, paper, soft, rust] = theme
+    const [, paper, , rust] = theme
     c.clearRect(0, 0, 620, 620)
     const d = geo.rows[index]
-    c.drawImage(base, 0, 0, 620, 620)
-    line(polar(d.a, 54), polar(d.a, 270), rust, 2.6)
-    circle(d.middle, 6.8, rust, paper, 2.3)
-    const handle = polar(d.a, 264)
-    circle(handle, small ? 13 : 10, rust, paper, 3)
-    circle(handle, 3, paper)
+    if (reveal < 1) {
+      // The case blooms from the hub. Three engraving passes chase
+      // each other around it, with a glint at the tip of each stroke.
+      const hub = [center, center]
+      const bloom = 1 - (1 - clamp(reveal / 0.52)) ** 3
+      c.save()
+      c.globalAlpha = bloom
+      circle(hub, 302 * bloom, paper + 'e9', theme[5], 2)
+      c.restore()
+      for (const [inner, outer, delay, duration, direction] of [
+        [256, 310, 0.04, 0.65, 1],
+        [94, 256, 0.18, 0.74, 1],
+        [0, 94, 0.23, 0.55, -1],
+      ]) {
+        const f = clamp((reveal - delay) / duration)
+        if (!f) continue
+        const start = -Math.PI / 2
+        const angle = direction * tau * f * f * (3 - 2 * f)
+        const end = start + angle
+        c.save()
+        c.beginPath()
+        c.arc(center, center, outer, start, end, direction < 0)
+        c.arc(center, center, inner, end, start, direction > 0)
+        c.closePath()
+        c.clip()
+        c.drawImage(base, 0, 0, 620, 620)
+        c.restore()
+        if (f < 1) {
+          c.save()
+          c.globalAlpha = Math.sin(Math.PI * f)
+          circle(polar(angle, outer - 9), 8, rust + '40')
+          circle(polar(angle, outer - 9), 3.5, rust)
+          c.restore()
+        }
+      }
+    } else c.drawImage(base, 0, 0, 620, 620)
+    const reach = 1 - (1 - clamp((reveal - 0.68) / 0.32)) ** 3
+    if (!reach) return
+    const a = d.a + ((position - index) / 365) * tau
+    if (replayFrom != null || comparing) {
+      // A fine trace runs just inside the ticks. During a comparison,
+      // bracket the two fortnights on the same angular scale as the data.
+      c.save()
+      c.lineCap = 'round'
+      const arc = (from, to, radius, color, weight) => {
+        c.beginPath()
+        c.arc(center, center, radius, from - Math.PI / 2, to - Math.PI / 2)
+        c.lineWidth = weight
+        c.strokeStyle = color
+        c.stroke()
+      }
+      if (replayFrom != null) arc(geo.rows[replayFrom].a, a, 254, rust + 'aa', 2.5)
+      if (comparing) {
+        const step = tau / 365
+        arc(a - 27.5 * step, a - 14 * step, 254, theme[4], 6)
+        arc(a - 13 * step, a, 254, rust, 6)
+      }
+      c.restore()
+    }
+    const tip = 54 + 210 * reach
+    line(polar(a, 54), polar(a, tip + 6 * reach), rust, 2.6)
+    const radius = geo.radius(d.t)
+    if (tip >= radius) circle(polar(a, radius), 6.8, rust, paper, 2.3)
+    const handle = polar(a, tip)
+    circle(handle, (small ? 13 : 10) * reach, rust, paper, 3)
+    circle(handle, 3 * reach, paper)
   }
   return { setup, draw }
 }

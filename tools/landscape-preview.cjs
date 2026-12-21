@@ -26,16 +26,33 @@ function asset(path) {
   if (path === '/index.html')
     body = body
       .toString()
-      .replace(/<meta name="(?:power|recent|current|landscape)-api"[^>]*>/g, '')
+      .replace(/<meta name="(?:power|recent|current|landscape|air)-api"[^>]*>/g, '')
       .replace(
         '</head>',
-        '<meta name="landscape-api" content="/v1/landscape"><meta name="power-api" content="/v1/power"><meta name="recent-api" content="/v1/recent"><meta name="current-api" content="/v1/current"></head>',
+        '<meta name="air-api" content="/v1/air"><meta name="landscape-api" content="/v1/landscape"><meta name="power-api" content="/v1/power"><meta name="recent-api" content="/v1/recent"><meta name="current-api" content="/v1/current"></head>',
       )
   return new LocalResponse(body, { headers: { 'Content-Type': types[extname(path)] } })
 }
 
-async function provider(url) {
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12000) })
+async function provider(url, range) {
+  const response = await fetch(url, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(
+      url.startsWith('https://historical-forecast-api.open-meteo.com/') ? 25000 : 12000,
+    ),
+    headers: range ? { Range: range } : {},
+  })
+  if (range) {
+    const size = Number(response.headers.get('content-length'))
+    if (response.status !== 206 || !(size > 0 && size <= 1200000)) {
+      await response.body?.cancel()
+      return new LocalResponse(null, { status: 502 })
+    }
+    return new LocalResponse(await response.arrayBuffer(), {
+      status: 206,
+      headers: { etag: response.headers.get('etag'), 'content-length': String(size) },
+    })
+  }
   const retry = response.headers.get('Retry-After')
   return new LocalResponse(await response.arrayBuffer(), {
     status: response.status,
@@ -56,7 +73,7 @@ function preview({
     export default {fetch(request,env){
       const url=new URL(request.url)
       if(url.hostname!=='127.0.0.1')return new Response(null,{status:403})
-      if(!['/v1/landscape','/v1/power','/v1/recent','/v1/current'].includes(url.pathname))return env.PREVIEW.fetch(request)
+      if(!['/v1/air','/v1/landscape','/v1/power','/v1/recent','/v1/current'].includes(url.pathname))return env.PREVIEW.fetch(request)
       if(request.method!=='GET'||request.headers.get('Sec-Fetch-Site')==='cross-site')return new Response(null,{status:403})
       return worker.fetch(new Request(url,{headers:{Origin:'${site}'}}),env)
     }}`,
@@ -74,14 +91,28 @@ function preview({
     compatibilityDate: config.compatibility_date,
     modules: true,
     script: outputFiles[0].text,
-    bindings: config.vars,
+    bindings: { ...config.vars, AIR_HISTORY: '1' },
     r2Buckets: config.r2_buckets.map((b) => b.binding),
     durableObjects: Object.fromEntries(
       config.durable_objects.bindings.map((b) => [b.name, { className: b.class_name, useSQLite: true }]),
     ),
     serviceBindings: { PREVIEW: (req) => asset(new URL(req.url).pathname) },
-    outboundService: (req) => {
+    outboundService: async (req) => {
       const url = new URL(req.url)
+      if (url.origin === 'https://jrc-ghsl.s3.amazonaws.com') {
+        const { heightURL } = await import('../seasons/height-grid.mjs')
+        const range = req.headers.get('range')
+        if (url.href === heightURL && /^bytes=\d+-\d+$/.test(range)) return source(url.href, range)
+        return new LocalResponse(null, { status: 403 })
+      }
+      if (
+        [
+          'https://historical-forecast-api.open-meteo.com/v1/forecast',
+          'https://air-quality-api.open-meteo.com/v1/air-quality',
+          'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py',
+        ].includes(url.origin + url.pathname)
+      )
+        return source(url.href)
       if (url.origin === site && url.pathname.startsWith('/seasons/')) return asset(url.pathname)
       if (
         url.origin === 'https://api.open-meteo.com' &&

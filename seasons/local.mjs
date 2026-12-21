@@ -1,10 +1,15 @@
+import { mapVersion } from './sites.mjs'
+import { groundVersion } from './ground.mjs'
 // Keep a bounded, disposable cache of derived views. Keys use coordinates,
 // never the query, city name or ZIP. Browsers without storage still work.
 import { endpoint, sharedRequest, unpack } from '../clock/shared.mjs'
 
 const day = 86400000
 const slot = ({ latitude, longitude }) =>
-  new URL('./cached/' + latitude + ',' + longitude, import.meta.url).href
+  new URL(
+    './cached/' + mapVersion({ latitude, longitude }) + '/' + latitude + ',' + longitude,
+    import.meta.url,
+  ).href
 const cacheName = 'weather-views-v1'
 export async function readView(place) {
   if (!globalThis.document) return null
@@ -20,6 +25,26 @@ export async function readView(place) {
   return null
 }
 
+function hasGeometry(view) {
+  if (
+    view?.map?.ground?.version !== groundVersion ||
+    !view.map.ground.paths ||
+    !Array.isArray(view.map.ground.buildings)
+  )
+    return false
+  return [view.terrain, view.rises, view.distances].every(
+    (bands) =>
+      Array.isArray(bands) &&
+      bands.length === 3 &&
+      bands.every(
+        (band) =>
+          Array.isArray(band) &&
+          band.length === 145 &&
+          band.every((value) => Number.isFinite(value) && value >= 0),
+      ),
+  )
+}
+
 export async function starter(place, signal) {
   if (!globalThis.document || !place.key || signal.aborted) return null
   try {
@@ -32,7 +57,7 @@ export async function starter(place, signal) {
       saved.longitude === place.longitude &&
       Date.now() - saved.saved < 30 * day
     )
-      return saved
+      return hasGeometry(saved.view) ? saved : { older: saved.older }
   } catch {}
   return null
 }
@@ -75,7 +100,7 @@ export async function sharedView(place, signal) {
       view.complete &&
       view.map?.count === 4 &&
       view.map.cover &&
-      view.terrain &&
+      hasGeometry(view) &&
       view.profile &&
       age >= -60000 &&
       age < 30 * day

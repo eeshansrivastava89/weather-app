@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { shiftDate } from './feed.mjs'
 import { geometry, hit } from './dial.mjs'
-import { climate, daylight } from './weather.mjs'
+import { daylight } from '../seasons/scene.mjs'
+import { climate } from './weather.mjs'
 
 // Deterministic test data never enters the browser.
 function series(date, length) {
@@ -25,7 +26,8 @@ test('January is north and each day round-trips through pointer coordinates, eve
 })
 test('daylight follows the hemisphere and handles polar days', () => {
   const june = '2026-06-21'
-  assert.equal(daylight(0, june), 12)
+  assert.equal(Math.round(daylight(0, june) * 60), 727)
+  assert.equal(Math.round(daylight(47.60621, june) * 60), 959)
   assert.equal(daylight(80, june), 24)
   assert.equal(daylight(-80, june), 0)
   assert.ok(daylight(45, june) > daylight(45, '2026-12-21'))

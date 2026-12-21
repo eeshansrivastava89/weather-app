@@ -1,19 +1,33 @@
 import { clamp } from '../clock/math.mjs'
 export const pi = Math.PI
+// A brief overshoot, then settle exactly on the projected geometry.
+export function emerge(progress, delay, duration) {
+  const t = clamp((progress - delay) / duration)
+  if (!t || t === 1) return t
+  const v = t - 1
+  return 1 + 2.35 * v ** 3 + 1.35 * v ** 2
+}
 export function random(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }
+// Palette colors are six-digit hex. Decode once per color rather than
+// slicing and parsing six separate channels on every facade.
+const channel = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
 export function mix(a, b, k) {
-  const alpha = clamp(k)
-  let s = '#'
-  for (let i = 1; i <= 5; i += 2) {
-    const x = parseInt(a.slice(i, i + 2), 16),
-      y = parseInt(b.slice(i, i + 2), 16)
-    s += Math.round(x + (y - x) * alpha)
-      .toString(16)
-      .padStart(2, '0')
-  }
-  return s
+  const t = clamp(k)
+  if (t === 0) return a
+  if (t === 1) return b
+  const x = parseInt(a.slice(1), 16),
+    y = parseInt(b.slice(1), 16)
+  const r = x >> 16,
+    g = (x >> 8) & 255,
+    blue = x & 255
+  return (
+    '#' +
+    channel[Math.round(r + ((y >> 16) - r) * t)] +
+    channel[Math.round(g + (((y >> 8) & 255) - g) * t)] +
+    channel[Math.round(blue + ((y & 255) - blue) * t)]
+  )
 }
 export function studio(c) {
   function rect(x, y, w, h, color) {
@@ -102,5 +116,26 @@ export function colors(s, dark) {
   }
   const [sky, horizon, sun, far, mid, ink, stone, leaf, sea, foam] =
     dark || s.night ? blend(weather, night, s.night ? 0.94 : 0.75) : weather
-  return { sky, horizon, sun, far, mid, ink, stone, leaf, sea, foam, dark: dark || s.night, darkUI: dark }
+  const direct =
+    s.sun && !s.night && s.sun.elevation > 0 ? (1 - 0.83 * s.cloud) * (1 - 0.8 * (s.air?.strength ?? 0)) : 0
+  const right = s.sun?.right ?? 0
+  const reach = direct ? 0.32 / Math.max(0.2, Math.sin((s.sun.elevation * Math.PI) / 180)) : 0
+  const shadow = { x: -right * reach, y: (s.sun?.forward ?? 0) * reach * 0.24 }
+  return {
+    sky,
+    horizon,
+    sun,
+    far,
+    mid,
+    ink,
+    stone,
+    leaf,
+    sea,
+    foam,
+    dark: dark || s.night,
+    darkUI: dark,
+    right,
+    direct,
+    shadow,
+  }
 }

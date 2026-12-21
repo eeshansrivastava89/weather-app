@@ -102,9 +102,17 @@ test('one compressed map serves simultaneous visitors, excludes weather, and exp
   const count = stats.calls
   assert.equal((await ask()).headers.get('X-Weather-Cache'), 'HIT')
   assert.equal(stats.calls, count)
-  objects.get(query.key).customMetadata.fetched = new Date(Date.now() - 30 * 86400000).toISOString()
+  const meta = objects.get(query.key).customMetadata
+  assert.equal(meta.heights, 'fallback')
+  meta.fetched = new Date(Date.now() - 3600000).toISOString()
   assert.equal((await ask()).headers.get('X-Weather-Cache'), 'MISS')
-  assert.equal(stats.writes, 2)
+  const next = objects.get(query.key).customMetadata
+  next.heights = 'grid'
+  next.fetched = new Date(Date.now() - 29 * 86400000).toISOString()
+  assert.equal((await ask()).headers.get('X-Weather-Cache'), 'HIT')
+  next.fetched = new Date(Date.now() - 30 * 86400000).toISOString()
+  assert.equal((await ask()).headers.get('X-Weather-Cache'), 'MISS')
+  assert.equal(stats.writes, 3)
 })
 
 test('missing geography cannot persist, write denial and storage outage still deliver complete maps', async (t) => {

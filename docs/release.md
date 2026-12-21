@@ -1,18 +1,20 @@
 # Weather release checklist
 
-[Weather, Statistically](https://weather.eeshans.com/) publishes from `main` through [GitHub Actions](../.github/workflows/deploy.yml). Each push runs the tests, prepares the allowed public files in `dist/` and uploads that directory to GitHub Pages. A failed build leaves the current deployment in place.
+[Weather Clock](https://weather.eeshans.com/) publishes from `main` through [GitHub Actions](../.github/workflows/deploy.yml). Each push runs the tests, prepares the allowed public files in `dist/` and uploads that directory to GitHub Pages. A failed build leaves the current deployment in place.
 
 GitHub Pages uses the GitHub Actions source and the custom domain `weather.eeshans.com`. Cloudflare hosts a DNS-only CNAME for `weather` pointing to `eeshansrivastava89.github.io`. GitHub handles the TLS certificate. DNS credentials stay out of the workflow.
 
 ## Local validation
 
-The local preview emulates all four production routes. Run the [local checks](../README.md#run-locally) before deploying. Use isolated browser profiles and verify a real city and ZIP.
+The local preview emulates all five production routes. Run the [local checks](../README.md#run-locally) before deploying. Use isolated browser profiles and verify a real city and ZIP.
 
 Verify the [public input files](../README.md#rebuilding-public-inputs) include the center index, 72 regional satellite tiles and 10 starter files. Review redistribution terms before release. Check pack age, renew before 30 days and test a location outside the suggestions. Measure the first usable dial, the full year and the last map layer separately with fresh and returning profiles. Check expiry over local midnight. Clear site data when checking the uncached path.
 
+Check [the three artwork outputs](../README.md#render-the-same-day-outside-the-clock) with one saved year. Scrub away and back offline. Compare an identical frame at the same size, pixel ratio, reserved space, theme and elapsed seconds. Check two mounted views, resize, reduced motion, pause and cleanup. Export a PNG and check its readable date, units, credits and missing data. Test on a physical phone before release. Keep personal scenes and generated editions outside `dist/`.
+
 ## Shared weather and landscape release gates
 
-The Worker config enables the four weather and landscape routes plus structured usage events. GitHub Actions builds with `WEATHER_SHARED_API=true`. The [local emulator](../tools/landscape-preview.cjs) points the same four meta tags at loopback. Leave the variable unset in local previews.
+The Worker config enables the five weather and landscape routes plus structured usage events. GitHub Actions builds with `WEATHER_SHARED_API=true`. The [local emulator](../tools/landscape-preview.cjs) points the same five meta tags at loopback. Leave the variable unset in local previews.
 
 - Before release, review usage, provider redistribution terms, protection against arbitrary coordinate requests and the privacy implications of exact coordinates in URLs, object keys and logs. Confirm CPU and request limits with a representative range of map densities. The existing budget caps combined R2 writes at 200 MB and 20,000 writes per UTC day. It does not cap reads, CPU, requests, or total cost. Obtain approval before incurring charges.
 - Verify the public site serves the new center index and all satellite tiles. The Worker reads them under `https://weather.eeshans.com/seasons/`. Bump the landscape key version on rendering or source changes. Verify the bucket lifecycle covers that prefix. No new bucket or Durable Object migration is needed.
@@ -29,19 +31,27 @@ GitHub Actions deploys the browser files only. The shared service uses the stand
 1. Run the tests below. For changes to the Worker or its imports, run `wrangler deploy --dry-run --config wrangler.jsonc` from the repository root using an installed Wrangler CLI. Review the two Durable Objects, bucket binding and domain. Never upload the repository as static assets.
 2. Verify the bucket's [30-day expiration rule](../worker/lifecycle.json) with `cloudflare r2 buckets lifecycle get weather-eeshans-cache`. The write coordinator reserves up to 200 MB and 20,000 writes per UTC day. A full write budget still returns fresh data. These limits cover this app's writes only. Check [R2 usage and pricing](https://developers.cloudflare.com/r2/pricing/) and [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/pricing/) at the account level.
 3. Deploy a compatible API first with `wrangler deploy --config wrangler.jsonc` using an authenticated account. Keep prior routes working during browser rollout. Version cache keys when data semantics change. Record the Worker version for rollback. No Cloudflare credential belongs in the browser or Git.
-4. Test from the production origin. Check the four GET routes under `/v1/` for `current`, `recent`, `power` and `landscape`. The Worker accepts only fixed products and strictly validated coordinates. The Origin check restricts browser access but is not authentication. A new location still consumes upstream quota. Cached reads remain available during provider throttling.
+4. Test from the production origin. Check the five GET routes under `/v1/` for `current`, `recent`, `power`, `air` and `landscape`. The Worker accepts only fixed products and strictly validated coordinates. The Origin check restricts browser access but is not authentication. A new location still consumes upstream quota. Cached reads remain available during provider throttling.
 5. Check `X-Weather-Cache` and `X-Weather-Fetched` with browser caching disabled. Expect MISS for a new dataset, JOIN for concurrent readers, HIT on reuse and BYPASS for uncached results. Compare responses across independent browser contexts. A partial result should show the matched count. Retry-After applies to that dataset.
 6. Publish the client through main after the Worker passes. If the API fails, use Wrangler's deployment history to roll back to a compatible version. Keep the bucket and bindings intact.
 
+For the landscape update, check `map.ground.version` is 2 and the ground origin matches the framed district. Verify a new landscape has three matching pairs of `rises` and `distances` arrays of 145 samples each and matching `frame.bearing` and `map.bearing`. The `landscape-v5-rays` namespace starts cold. Locations eligible for a distant landmark bearing use `landscape-v5-rays-focus`. Check that both the Worker and browser agree on the map version. Verify Paris and Dubai with a cold lookup and a cache hit. Watch map requests, Worker CPU and R2 write bytes during rollout. The selected outlines and street geometry increase payloads. Verify that the JRC file still serves bounded HTTP 206 ranges with the expected ETag and that cold maps with coverage include `ground.heightSource`. Compare map and neighborhood counts in Sources & methods. Test the low silhouette fallback when the grid is unavailable. Check that identical locations reuse the map without new height requests. Verify a missing height layer expires after one hour. Current, recent and POWER cache keys stay unchanged.
+
+Production and the emulator use `AIR_HISTORY=1` and `air-api`. The `air-v3` cache carries completed temperature triplets and noon skies. Removing the meta tag leaves the base weather path intact. First check the [annual request weight](../README.md#historical-detail-and-visibility), IEM throttling, provider terms and attribution, Worker CPU and cache write budget. Verify one upstream request per feed under concurrency, station failure recovery, next-hour and midnight refresh, and uninterrupted playback with the route unavailable. Include air calls in traffic estimates. Query station counters separately so pre-release events still count.
+
 ## Operational checks
 
-Run `node tools/usage.mjs` after the smoke test. Confirm the four route names, request counts, upstream attempts and storage operations. Check for joins or hits after repeated loads and verify a location counts once across routes. The [usage guide](../README.md#private-usage-report) explains scope, estimation and retention.
+Run `node tools/usage.mjs` after the smoke test. Confirm the five route names, request counts, upstream attempts and storage operations. Check for joins or hits after repeated loads and verify a location counts once across routes. The [usage guide](../README.md#private-usage-report) explains scope, estimation and retention.
 
 ## Analytics
 
 The workflow reads `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` from repository secrets during the build. These are public browser values and will be visible in production HTML. Never use a personal API key. The proxy is `https://api-v2.eeshans.com`. Repository variables set `PUBLIC_ENABLE_ANALYTICS=true`, `PUBLIC_POSTHOG_UI_HOST=https://us.posthog.com` and `PUBLIC_ANALYTICS_ALLOWED_HOSTS=weather.eeshans.com`. The build rejects unexpected hosts or missing project keys when enabled.
 
 Verify that the production browser loads `/static/array.js` from the proxy and that tagged links produce a `nav_clicked` event. Only the root HTML includes the production loader. The bookmark redirect and local previews send no analytics. All other assets match the local output byte for byte.
+
+Before release, run the [offline browser checks](../README.md#tests-and-static-build). Confirm the local preview and standalone files load no analytics. For a separately approved production check, inspect the actual SDK payloads for the root hostname, session IDs and expected event sequence. Reject city names, ZIPs, coordinates, selected dates, raw errors, search text, referrers, nested person updates, session recordings and autocapture. Check that a blocked script leaves the clock usable.
+
+Choose a place. Stop on two past dates at least 90 days apart for two seconds each. Expect two `date_examined` events, one `season_compared`, then `location_explored` with `transfer = other` for a different place. Passive replay must produce no comparisons. Verify `export_requested` distinguishes PNG and scene requests. Exclude smoke tests from the user study.
 
 ## Before publishing
 

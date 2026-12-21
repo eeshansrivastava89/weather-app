@@ -120,6 +120,7 @@ for (const place of places) {
   })
 }
 
+import { precipitationStyle } from './print.mjs'
 import { currentRain, rainIndex, rank } from './rain.mjs'
 import { framing, silhouette } from './view.mjs'
 
@@ -144,6 +145,17 @@ test('the live scene requires both an active weather code and measurable intensi
   assert.ok(rain(0.3, 61) > 0)
   assert.ok(rain(0.3, 61) < rain(3, 61))
   assert.equal(rain(0.4, 61), rain(1.6, 61, 3600))
+})
+test('precipitation is sparse and faint for light events, retaining full storms', () => {
+  const intensity = currentRain({ precipitation: 0.508, interval: 900, weather_code: 75 })
+  for (const span of [400, 677]) {
+    assert.equal(precipitationStyle(0, span).count, 0)
+    const light = precipitationStyle(intensity, span)
+    const heavy = precipitationStyle(1, span)
+    assert.ok(light.count > 0 && light.count < 0.08 * heavy.count)
+    assert.ok(light.size < heavy.size && light.opacity < heavy.opacity)
+    assert.deepEqual(heavy, { count: Math.floor(span * 1.04), size: 1, opacity: 1 })
+  }
 })
 test('Midtown recedes with ZIP distance and rotates as the camera turns', () => {
   const profile = [{ x: 300, y: 0, height: 225 }]

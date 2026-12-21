@@ -1,12 +1,17 @@
-import { daylight, climate as weatherFor } from '../clock/weather.mjs'
+import { mapLifetime } from './ground.mjs'
+import { focusBearing } from './sites.mjs'
+import { sceneOf, daylight } from './scene.mjs'
+import { airAt, refineHistory } from './air.mjs'
+import { climate as weatherFor } from '../clock/weather.mjs'
 import { mean, clamp } from '../clock/math.mjs'
+import { mountainSnow } from './snow.mjs'
 import { rainIndex, currentRain } from './rain.mjs'
 import { framing, camera, silhouette } from './view.mjs'
 import { satellite, seasonalSignal } from './satellite.mjs'
 import { readView, saveView, starter, sharedView } from './local.mjs'
-import { relief, skyline } from './terrain.mjs'
+import { relief, skyline, mountainScores } from './terrain.mjs'
 
-import { geography } from './geography.mjs'
+import { geography, view as chooseView } from './geography.mjs'
 import { project } from './projection.mjs'
 
 export const places = [
@@ -61,11 +66,20 @@ export async function landscapeFor(place, signal, onMap, { decode, assets, get }
     captured,
     profile,
     previewed = false,
-    projected
-  // Paint the local map while the two slow raster services are still in flight.
+    projected,
+    orientation,
+    ridges
+  // Fixed views can draw footprints before the elevation data arrives.
   // Wait for the camera choice to avoid spinning the view under the dial.
   function partial() {
-    if (onMap && raw && captured && !previewed && !signal.aborted) {
+    if (
+      onMap &&
+      raw &&
+      captured &&
+      (captured.bearing != null || heights !== undefined) &&
+      !previewed &&
+      !signal.aborted
+    ) {
       previewed = true
       onMap(compose())
     }
@@ -76,24 +90,43 @@ export async function landscapeFor(place, signal, onMap, { decode, assets, get }
   }
   function compose() {
     const { profile: towers, ...frame } = captured
-    const bearing = frame.bearing ?? raw?.bearing ?? 90
-    const terrain = heights ? skyline(heights, bearing) : null
-    if (raw && projected?.raw !== raw)
-      projected = { raw, map: project({ ...raw, bearing, range: frame.range ?? raw.range }, seed) }
+    orientation ??=
+      frame.bearing == null
+        ? chooseView(raw?.sample, mountainScores(heights), focusBearing(frame.point))
+        : frame
+    const { bearing, range } = orientation
+    frame.bearing = bearing
+    frame.range = range
+    if (heights) ridges ??= skyline(heights, bearing)
+    const terrain = ridges?.terrain ?? null
+    const rises = ridges?.rises ?? null
+    if (raw && projected?.raw !== raw) projected = { raw, map: project({ ...raw, bearing, range }, seed) }
     const map = projected?.map ?? null
     if (map && towers)
       map.distant = { blocks: silhouette(towers, frame.target.km, bearing), km: frame.target.km }
     const complete = !!(map?.count === 4 && map.cover && terrain && profile && !missed)
-    return { city, seed, frame, terrain, map, profile, complete, mapped: Date.now() }
+    return {
+      city,
+      seed,
+      frame,
+      terrain,
+      rises,
+      distances: ridges?.distances ?? null,
+      map,
+      profile,
+      complete,
+      mapped: Date.now(),
+    }
   }
   await Promise.all([
-    geography(home.point, signal, onMap ? surface : null, decode, get)
+    geography(home.point, signal, onMap && home.bearing != null ? surface : null, decode, get)
       .catch(() => null)
       .then(surface),
     relief(home.point, signal, decode, get)
       .catch(() => null)
       .then((result) => {
         heights = result
+        partial()
       }),
     camera(place, city, signal, assets, get)
       .catch(() => {
@@ -114,12 +147,16 @@ export async function landscapeFor(place, signal, onMap, { decode, assets, get }
   return compose()
 }
 
-export async function climate(place, signal, previous, progress) {
+export async function climate(place, signal, previous, progress, onStarter) {
   const saved = previous ?? (await readView(place))
   signal.throwIfAborted()
   // Fetch the preset's historical pack alongside the current request.
   const pack = saved ? null : starter(place, signal)
-  let view = saved?.view?.complete ? saved.view : null
+  const cached = saved?.view
+  let view =
+    cached?.complete && Date.now() - cached.mapped < mapLifetime(cached.map?.ground?.heightSource)
+      ? cached
+      : null
   const model = basis(place)
   let weather,
     finished = !!view
@@ -143,6 +180,7 @@ export async function climate(place, signal, previous, progress) {
     if (view) return
     const initial = await pack
     signal.throwIfAborted()
+    if (initial?.view && !weather?.full) onStarter?.(initial)
     const partial = progress
       ? (map) => {
           view = map
@@ -155,7 +193,8 @@ export async function climate(place, signal, previous, progress) {
   }
   await Promise.all([record, loadScene()])
   signal.throwIfAborted()
-  if (weather.full && view.complete && saved?.loaded !== weather.loaded) void saveView({ ...weather, view })
+  if (weather.full && view.complete && (saved?.loaded !== weather.loaded || view !== cached))
+    void saveView({ ...weather, view })
   return { ...weather, ...view, view }
 }
 
@@ -174,6 +213,7 @@ export function seasons(days, lat, data) {
   )
   const cold = Math.min(...monthly.filter(Number.isFinite)),
     hot = Math.max(...monthly.filter(Number.isFinite))
+  const accumulate = mountainSnow(data.rises)
   let water = 0,
     wet = 0,
     snow = 0
@@ -216,21 +256,26 @@ export function seasons(days, lat, data) {
         bloom = clamp(bloom)
         autumn = clamp(autumn)
       }
-      const dayRain = current ? currentRain(current) : rainIndex(d.rain, rows, i)
+      // A wet day can still have a clear noon. Use an hourly amount and
+      // code together when available, leaving the daily total on the dial.
+      const noon = d.noonPrecip
+      const dayRain = current
+        ? currentRain(current)
+        : noon
+          ? currentRain({ precipitation: noon.mm, interval: 3600, weather_code: noon.code })
+          : rainIndex(d.rain, rows, i)
       const clouds = rows
         .slice(Math.max(0, i - 4), i + 1)
         .map((v) => v.cloud)
         .filter(Number.isFinite)
       const cloud = clouds.length ? mean(clouds) : 0
-      const code = current ? current.weather_code : d.code
+      const code = current ? current.weather_code : (noon?.code ?? d.code)
       const flurries = Number.isFinite(code) ? [71, 73, 75, 77, 85, 86].includes(code) : d.t < 1
 
       return {
-        city: data.city,
         night: current?.is_day === 0,
-        terrain: data.terrain,
-        map: data.map,
-        seed: data.seed,
+        air: airAt(data.air, d.date, current, data.weather?.timezone, data.loaded),
+        mountainSnow: accumulate(current ? null : d),
         tropical,
         dry,
         water,
@@ -249,7 +294,7 @@ export function seasons(days, lat, data) {
         bud,
         cloud: Number.isFinite(current?.cloud_cover)
           ? current.cloud_cover / 100
-          : 0.76 * cloud + 0.24 * (d.cloud ?? cloud),
+          : (d.noonCloud ?? 0.76 * cloud + 0.24 * (d.cloud ?? cloud)),
         dayRain,
         wind: clamp(
           Number.isFinite(current?.wind_speed_10m) ? current.wind_speed_10m / 32.4 : (d.wind ?? 0) / 9,
@@ -259,4 +304,9 @@ export function seasons(days, lat, data) {
       }
     })
     .slice(-days.length)
+}
+
+export function composeYear(record) {
+  const data = refineHistory(record)
+  return sceneOf(data, seasons(data.days, data.place.latitude, data))
 }

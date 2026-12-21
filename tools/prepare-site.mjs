@@ -8,15 +8,24 @@ const output = join(root, 'dist')
 const files = [
   'index.html',
   'favicon.svg',
+  'clock/air.mjs',
   'clock/feed.mjs',
   'clock/math.mjs',
+  'clock/metrics.mjs',
   'clock/index.html',
   'clock/clock.css',
   'clock/app.mjs',
   'clock/weather.mjs',
   'clock/shared.mjs',
   'clock/dial.mjs',
+  'clock/replay.mjs',
+  'clock/journey.mjs',
+  'clock/globe.mjs',
+  'clock/land.bin',
+  'seasons/air.mjs',
   'seasons/atlas.mjs',
+  'seasons/identity.mjs',
+  'seasons/sites.mjs',
   'seasons/centers.json',
   'seasons/satellite.mjs',
   'seasons/local.mjs',
@@ -34,10 +43,17 @@ const files = [
     'albuquerque',
   ].map((key) => 'seasons/starter/' + key + '.bin'),
   'seasons/geography.mjs',
+  'seasons/ground.mjs',
+  'seasons/buildings.mjs',
+  'seasons/height-grid.mjs',
   'seasons/landmarks.mjs',
   'seasons/print.mjs',
+  'seasons/scene.mjs',
+  'seasons/artwork.mjs',
+  'clock/gallery.mjs',
   'seasons/projection.mjs',
   'seasons/rain.mjs',
+  'seasons/snow.mjs',
   'seasons/studio.mjs',
   'seasons/terrain.mjs',
   'seasons/vector.mjs',
@@ -67,7 +83,7 @@ const marker = '<!-- analytics -->'
 // Only the production workflow points clients at the live Worker.
 const services =
   process.env.WEATHER_SHARED_API === 'true'
-    ? ['current', 'recent', 'power', 'landscape']
+    ? ['current', 'recent', 'power', 'landscape', 'air']
         .map((kind) => `<meta name="${kind}-api" content="https://weather-api.eeshans.com/v1/${kind}">`)
         .join('\n    ')
     : ''

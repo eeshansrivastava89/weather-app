@@ -255,13 +255,3 @@ export async function climate(place, signal, previous, progress, pack) {
   signal.throwIfAborted()
   return join(place, weather, recent, older, loaded)
 }
-
-export function daylight(latitude, date) {
-  const radians = Math.PI / 180
-  const day = (Date.parse(date) - Date.parse(date.slice(0, 4) + '-01-01')) / 86400000 + 1
-  const tilt = 23.44 * Math.sin(((day - 81) * 2 * Math.PI) / 365.2425)
-  return (
-    (24 / Math.PI) *
-    Math.acos(Math.max(-1, Math.min(1, -Math.tan(latitude * radians) * Math.tan(tilt * radians))))
-  )
-}
