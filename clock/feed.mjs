@@ -44,52 +44,6 @@ export async function json(url, signal, cache = 'default') {
   return response.json()
 }
 
-export async function locations(query, signal) {
-  const text = query.trim()
-  if (/^\d{5}$/.test(text)) {
-    const result = await json('https://api.zippopotam.us/us/' + text, signal)
-    const matches = (result.places ?? []).map((p) => ({
-      place: p['place name'] + ', ' + p['state abbreviation'],
-      zip: text,
-      latitude: Number(p.latitude),
-      longitude: Number(p.longitude),
-    }))
-    return matches.filter(validPoint)
-  }
-  const [name, ...regions] = text.split(',').map((s) => s.trim())
-  if (name.length < 2) throw Error('Enter at least two letters or a five-digit US ZIP.')
-  const result = await json(
-    'https://geocoding-api.open-meteo.com/v1/search?' +
-      new URLSearchParams({ name, count: 40, language: 'en' }),
-    signal,
-  )
-  const normalize = (s) =>
-    s
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase()
-  return (result.results ?? [])
-    .filter(validPoint)
-    .filter((r) =>
-      regions.every((part) =>
-        [r.admin1, r.country, r.country_code]
-          .filter(Boolean)
-          .some((value) => normalize(value).includes(normalize(part))),
-      ),
-    )
-    .slice(0, 12)
-    .map((r) => ({
-      place: [...new Set([r.name, r.admin1, r.country].filter(Boolean))].join(', '),
-      latitude: r.latitude,
-      longitude: r.longitude,
-    }))
-}
-const validPoint = (p) =>
-  Number.isFinite(p.latitude) &&
-  Number.isFinite(p.longitude) &&
-  Math.abs(p.latitude) <= 90 &&
-  Math.abs(p.longitude) <= 180
-
 const todayFields = 'temperature_2m_mean,temperature_2m_min,temperature_2m_max,precipitation_sum'
 const historyFields = todayFields + ',weather_code,wind_speed_10m_mean,cloud_cover_mean'
 const api = 'https://api.open-meteo.com/v1/forecast?'

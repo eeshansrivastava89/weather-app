@@ -326,6 +326,70 @@ dd {
   touch-action: none;
   pointer-events: auto;
 }
+/* Buttons sit outside the month names, centered on the selected day. */
+#stops {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  --orbit: calc(48.7cqw + 9px);
+}
+#stops button {
+  position: absolute;
+  left: calc(50% + var(--orbit) * var(--x));
+  top: calc(50% + var(--orbit) * var(--y));
+  translate: -50% -50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+#stops svg {
+  width: clamp(23px, 6.4cqw, 32px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  padding: clamp(4px, 1.1cqw, 6px);
+  color: var(--paper);
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--paper), 0 2px 5px #261e1838;
+  stroke: currentColor;
+  stroke-width: 1.95;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  pointer-events: none;
+}
+#stops button[aria-current] svg,
+#stops button:focus-visible svg {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent);
+  transform: scale(1.09);
+}
+#story.opening #stops,
+.plate.travelling #stops {
+  visibility: hidden;
+}
+@media (hover:hover) {
+  #stops button:hover svg {
+    transform:scale(1.16);
+    background:var(--accent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #stops {
+    transition: opacity 320ms var(--out);
+  }
+  #story.opening #stops,
+  .plate.travelling #stops {
+    opacity: 0;
+  }
+  #stops svg {
+    transition: transform 220ms var(--out), background 160ms, box-shadow 160ms;
+  }
+}
 #plot:active {
   cursor: grabbing;
 }
@@ -442,22 +506,140 @@ dialog h2 {
   float: right;
   font-size: 22px;
 }
+#search {
+  overflow: hidden;
+  border-radius: 18px;
+  padding: 0;
+  --pad: clamp(18px,5vw,28px);
+  width: min(456px, 96vw);
+  height: min(618px, 92dvh);
+  max-height: min(96dvh, calc(var(--available, 100dvh) - 20px));
+}
+#search[open] {
+  display: flex;
+  flex-direction: column;
+}
+#search h2 {
+  font-size: clamp(24px, 6vw, 30px);
+  margin: var(--pad) var(--pad) 16px;
+}
+#search .close {
+  position: absolute;
+  top: calc(var(--pad) - 8px);
+  right: var(--pad);
+  width: 44px;
+  height: 44px;
+  color: var(--soft);
+}
 #lookup {
-  gap: 8px;
+  margin: 0 var(--pad);
+  position: relative;
+}
+#lookup svg {
+  position: absolute;
+  left: 14px;
+  width: 20px;
+  stroke: var(--soft);
+  fill: none;
+  stroke-width: 1.7;
+  pointer-events: none;
 }
 #query {
   min-width: 0;
   flex: 1;
+  padding: 12px 14px 12px 42px;
+  border-radius: 10px;
+  background: var(--alt);
 }
-#matches {
-  margin-top: 15px;
+#query:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+#results {
+  overflow: auto;
+  overscroll-behavior: contain;
+  position: relative;
+  margin-top: 10px;
+  padding: 0 calc(var(--pad) - 10px) var(--pad);
+}
+#matches .section, #clearPlaces {
+  font-size: 13px;
+  line-height: 44px;
+  padding: 0 10px;
+}
+#matches button + .section {
+  margin: 8px 10px 0;
+  padding: 4px 0 0;
+  border-top: 1px solid var(--rule);
+}
+#matches .section {
+  font-weight: 550;
+  color: var(--soft);
+}
+#clearPlaces {
+  position: absolute;
+  right: calc(var(--pad) - 10px);
+  color: var(--accent);
 }
 #matches button {
   display: block;
   text-align: left;
   width: 100%;
-  padding: 12px 0;
-  border-top: 1px solid var(--rule);
+  padding: 10px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  border-radius: 9px;
+}
+#matches small {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  letter-spacing: 0;
+  color: var(--soft);
+}
+#matches button[aria-selected=true] {
+  background: var(--alt);
+  color: var(--accent);
+}
+#searchStatus {
+  padding: 14px 10px;
+  font-size: 15px;
+  color: var(--soft);
+}
+#searchStatus.count {
+  position: absolute;
+  clip-path: inset(100%);
+  padding: 0;
+  height: 1px;
+  overflow: hidden;
+}
+@media (max-width: 599px) {
+  #search {
+    margin: max(10px, env(safe-area-inset-top)) auto auto;
+    height: min(640px, 94dvh);
+  }
+}
+#dismissStory {
+  position: absolute;
+  left: 50%;
+  top: 84%;
+  translate: -50% -50%;
+  width: 44px;
+  height: 44px;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+#dismissStory svg {
+  width: clamp(22px, 7.6cqw, 34px);
+  border-radius: 50%;
+  background: #ffffff1f;
+  stroke: #fff2d8;
+  stroke-width: 1.6;
+  stroke-linecap: round;
 }
 #methods a {
   color: var(--accent);
@@ -715,6 +897,11 @@ dialog h2 {
   .intro {
     min-width: 0;
   }
+  /* Hold the rim steady when the date or number of digits changes. */
+  .reading {
+    min-width: min(25vw, 112px);
+    font-variant-numeric: tabular-nums;
+  }
   #condition {
     max-width: 32vw;
   }
@@ -768,10 +955,6 @@ dialog h2 {
   #scene {
     height: max(335px, var(--view));
   }
-}
-#matches .soft {
-  margin-top: 14px;
-  font-size: 14px;
 }
 #plot,
 #hub {
@@ -1145,6 +1328,12 @@ html:has(#gallery[open]) {
   background: #201d19;
   color: #fff5e4;
 }
+#painting { --story-top: max(110px, calc(env(safe-area-inset-top) + 90px)); }
+#gallery:has([data-story]) #artTitle {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #painting,
 #sheet {
   position: absolute;
@@ -1187,6 +1376,7 @@ html:has(#gallery[open]) {
   box-shadow: 0 2px 10px #0002;
 }
 #artBar button {
+  -webkit-tap-highlight-color: transparent;
   border-radius: 40px;
   min-height: 44px;
   padding: 0 clamp(13px, 3vw, 22px);
@@ -1298,19 +1488,22 @@ html:has(#gallery[open]) {
 #comparison {
   position: absolute;
   inset: 10%;
+  isolation: isolate;
   pointer-events: none;
-  display: grid;
-  place-content: center;
+  overflow: hidden;
   text-align: center;
   white-space: nowrap;
   border-radius: 50%;
-  background: light-dark(#192834, #fae8cb);
-  color: light-dark(#fff2d8, #211b17);
-  --blue: light-dark(#92d6e5, #24596b);
-  --accent: light-dark(#ffa27c, #9a3118);
+  background: linear-gradient(var(--sky) 35%, var(--ink) 66%);
+  color: #fff2d8;
+  --sky: #142639;
+  --ink: #10202f;
+  --blue: #92d6e5;
+  --accent: #ffa27c;
   line-height: 1.1;
 }
-#comparison svg {
+#comparison .timer {
+  z-index: 1;
   display: none;
   position: absolute;
   inset: 0;
@@ -1322,46 +1515,64 @@ html:has(#gallery[open]) {
   stroke-dasharray: 100;
   transform: rotate(-90deg);
 }
+#evidenceType {
+  position: absolute;
+  top: 6.8%;
+  width: 100%;
+  font-size: clamp(9.5px, 3.6cqw, 19px);
+  color: #ded6c5;
+}
+#measure, #delta, .periods, #weekArt {
+  position: absolute;
+  width: 100%;
+}
 #measure {
-  font-size: min(5.5cqw, 31px);
+  top: 14.6%;
+  font-size: clamp(10.5px, 4.6cqw, 28px);
   font-weight: 500;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
 }
 #delta {
-  margin: 2cqw 0 4cqw;
-  font-size: 15.5cqw;
+  display: block;
+  top: 21%;
+  font-size: 11.6cqw;
   font-weight: 550;
-  letter-spacing: -0.075em;
+  letter-spacing: -0.065em;
 }
-#delta:where([data-wide]) { font-size: 13.5cqw; }
+#delta[data-wide] { font-size: 10cqw; }
 #delta[data-story] {
-  font-size: 10.1cqw;
-  line-height: 1.6;
-  letter-spacing: -.065em;
+  top: 23%;
+  font-size: 8.65cqw;
+  letter-spacing: -.058em;
+}
+#weekArt {
+  top: 33%;
+  height: 35%;
+  left: 0;
+  z-index: -1;
 }
 .periods {
+  top: 69%;
   display: flex;
   justify-content: center;
-  gap: 2cqw;
+  gap: 1cqw;
   color: var(--blue);
-  font-size: min(4.3cqw, 23px);
+  font-size: clamp(9.5px, 3.9cqw, 23px);
   letter-spacing: -0.035em;
 }
 .periods div {
-  width: 30cqw;
-  border-top: 0.95cqw solid currentColor;
-  padding-top: 2.1cqw;
+  width: max(30cqw, 60px);
 }
 .periods div + div { color: var(--accent); }
 .periods b {
   display: block;
-  margin-top: 1cqw;
-  font-size: 6.4cqw;
+  margin-top: 1.5cqw;
+  font-size: max(12px, 5.7cqw);
   font-weight: 550;
   letter-spacing: -0.05em;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #comparison.timed svg {
+  #comparison.timed .timer {
     display: block;
     animation: compare-time var(--hold) linear forwards;
   }
@@ -1407,4 +1618,15 @@ html:has(#gallery[open]) {
   .plate.travelling #hub {
     transform:scale(.91);
   }
+}
+
+/* Clearance for the outside markers on the north and south ticks. */
+@media (max-width: 599px), (max-width: 760px) and (min-height: 481px) {
+  #story #instrument { padding-top: 23px; }
+  #story figcaption { margin-top: calc(var(--gap, 104px) - 15px); }
+  #instrument .plate { max-width: calc(100vw - 56px); }
+}
+@media (min-width: 761px), (min-width: 600px) and (max-height: 480px) {
+  #story #instrument { padding-top: max(25px, 2.5vh); }
+  #story figcaption { margin-top: 28px; }
 }

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseForecast, locations } from './feed.mjs'
+import { locations } from './search.mjs'
+import { parseForecast } from './feed.mjs'
 
 test('live dates use location time, reject stale results and preserve missing values', () => {
   const data = {

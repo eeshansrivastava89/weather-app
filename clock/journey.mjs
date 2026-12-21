@@ -99,28 +99,54 @@ export function dissolve(host, ms) {
 }
 
 const key = 'weather.last-place'
-export function remember({ latitude, longitude, place }) {
+const historyKey = 'weather.recent'
+function valid(entry) {
+  return (
+    entry &&
+    Number.isFinite(entry.saved) &&
+    entry.saved <= Date.now() &&
+    Date.now() - entry.saved < 7 * 86400000 &&
+    Number.isFinite(entry.latitude) &&
+    Math.abs(entry.latitude) <= 90 &&
+    Number.isFinite(entry.longitude) &&
+    Math.abs(entry.longitude) <= 180 &&
+    typeof entry.place === 'string' &&
+    entry.place.length > 0 &&
+    entry.place.length <= 256
+  )
+}
+export function recentPlaces() {
   try {
-    localStorage.setItem(key, JSON.stringify({ latitude, longitude, place, saved: Date.now() }))
+    const saved = JSON.parse(localStorage.getItem(historyKey) || '[]')
+    const rows = saved.filter(valid).slice(0, 5)
+    if (saved.length !== rows.length) localStorage.setItem(historyKey, JSON.stringify(rows))
+    return rows
+  } catch {
+    return []
+  }
+}
+export function clearPlaces() {
+  try {
+    localStorage.removeItem(historyKey)
+    localStorage.removeItem(key)
+  } catch {}
+}
+export function remember({ latitude, longitude, place }, chosen = false) {
+  const row = { latitude, longitude, place, saved: Date.now() }
+  try {
+    localStorage.setItem(key, JSON.stringify(row))
+    if (chosen && valid(row)) {
+      const rest = recentPlaces().filter((r) => r.latitude !== latitude || r.longitude !== longitude)
+      localStorage.setItem(historyKey, JSON.stringify([row, ...rest.slice(0, 4)]))
+    }
   } catch {}
 }
 export function lastPlace() {
   try {
-    const { latitude, longitude, place, saved } = JSON.parse(localStorage.getItem(key))
-    if (!Number.isFinite(saved) || saved > Date.now() || Date.now() - saved >= 7 * 86400000) {
-      localStorage.removeItem(key)
-      return
-    }
-    if (
-      Number.isFinite(latitude) &&
-      Math.abs(latitude) <= 90 &&
-      Number.isFinite(longitude) &&
-      Math.abs(longitude) <= 180 &&
-      typeof place === 'string' &&
-      place.length > 0 &&
-      place.length <= 256
-    )
-      return { latitude, longitude, place }
+    const row = JSON.parse(localStorage.getItem(key))
+    if (!valid(row)) return void localStorage.removeItem(key)
+    const { latitude, longitude, place } = row
+    return { latitude, longitude, place }
   } catch {}
 }
 

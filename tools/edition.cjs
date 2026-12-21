@@ -1,5 +1,5 @@
 // Build two local, self-contained hosts from a trusted scene download.
-// Only the selected date and the shared geography go into the HTML files.
+// Embed one date, its selected comparison (if present) and the shared geography.
 const { buildSync } = require('esbuild')
 const { readFileSync, mkdirSync, writeFileSync } = require('node:fs')
 const { resolve } = require('node:path')
@@ -8,7 +8,7 @@ async function build(input, date, directory) {
   if (!directory) throw Error('Expected scene.json YYYY-MM-DD output-directory')
   const { frameAt } = await import('../seasons/scene.mjs')
   const scene = JSON.parse(readFileSync(input, 'utf8'))
-  const frame = frameAt(scene, date)
+  const frame = frameAt(scene, date, { story: true })
   const data = JSON.stringify(frame).replaceAll('<', '\\u003c')
   const root = resolve(__dirname, '..')
   mkdirSync(directory, { recursive: true })
@@ -30,8 +30,9 @@ async function build(input, date, directory) {
           document.querySelector('a').href=sheet.toDataURL()
         `
             : `
+          if(frame.story)host.setAttribute('role','group')
           host.setAttribute('aria-label',document.title)
-          document.querySelector('p').textContent=document.title+' · Illustration · '+frame.credits.join(' · ')+
+          document.querySelector('p').textContent=document.title+' · Illustration · '+(frame.story?frame.story.source+' · ':'')+frame.credits.join(' · ')+
             (frame.gaps.length?' · Missing '+frame.gaps.join(', '):'')
           const play=document.querySelector('button')
           const preference=matchMedia('(prefers-reduced-motion: reduce)')
@@ -63,7 +64,7 @@ async function build(input, date, directory) {
 <style>
 body{margin:0;background:#211d19;color:#fff6e6;font:15px/1.45 system-ui}
 main{position:fixed;inset:0;display:grid;place-items:center}
-@media (orientation:portrait){main[role="img"]{bottom:50px;mask-image:linear-gradient(#000 calc(100% - 32px),transparent)}}
+@media (orientation:portrait){main[role]{bottom:50px;mask-image:linear-gradient(#000 calc(100% - 32px),transparent)}}
 main>canvas:only-child{max-width:96vw;max-height:calc(100dvh - 82px)}
 footer{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;background:#201d19e6;border-radius:40px}
 button,summary,a{cursor:pointer;font:inherit;background:none;border:0;padding:12px 21px;color:inherit;list-style:none;white-space:nowrap;text-decoration:none}

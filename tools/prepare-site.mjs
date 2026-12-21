@@ -2,7 +2,10 @@
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { settings } from '../seasons/event-settings.mjs'
 
+// Reject invalid event defaults before touching the working preview.
+settings()
 const root = fileURLToPath(new URL('../', import.meta.url))
 const output = join(root, 'dist')
 const files = [
@@ -19,6 +22,10 @@ const files = [
   'clock/shared.mjs',
   'clock/dial.mjs',
   'clock/replay.mjs',
+  'clock/stories.mjs',
+  'clock/picker.mjs',
+  'clock/search.mjs',
+  'clock/places.bin',
   'clock/journey.mjs',
   'clock/globe.mjs',
   'clock/land.bin',
@@ -60,6 +67,10 @@ const files = [
   'seasons/vegetation.mjs',
   'seasons/view.mjs',
   'seasons/year.mjs',
+  'seasons/events.mjs',
+  'seasons/story.mjs',
+  'seasons/vignette.mjs',
+  'seasons/event-settings.mjs',
 ]
 
 for (const name of files) {

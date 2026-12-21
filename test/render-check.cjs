@@ -4,6 +4,11 @@ module.exports = async function renderCheck(dark) {
   const { frameAt } = await import('/seasons/scene.mjs')
   const { mountLandscape, still } = await import('/seasons/artwork.mjs')
   const year = await window.savedYear
+  const { discoverScene } = await import('/seasons/events.mjs')
+  if (JSON.stringify(discoverScene(year).events) !== JSON.stringify(year.events))
+    throw Error('Saved highlights diverged from the offline series')
+  if (document.querySelectorAll('#stops button').length !== year.events.length)
+    throw Error('Saved highlights diverged from the clock')
   const frame = frameAt(year, year.days[90].date)
   const $ = (selector) => document.querySelector(selector)
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

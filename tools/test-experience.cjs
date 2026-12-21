@@ -215,13 +215,18 @@ async function run(engine, output) {
     assert.ok(
       await panel.evaluate((p) => {
         const face = p.getBoundingClientRect()
-        return [...p.querySelectorAll('#delta, #measure, span, b')].every((el) => {
+        return [...p.querySelectorAll('#delta, #measure, #evidenceType, span, b')].every((el) => {
           const box = el.getBoundingClientRect()
           return box.left >= face.left && box.right <= face.right && el.scrollWidth <= el.clientWidth + 1
         })
       }),
       'comparison fits the dial',
     )
+    const pins = page.locator('#stops button')
+    const currentPin = page.locator('#stops button[aria-current="true"]')
+    assert.ok((await pins.count()) > 0 && (await pins.count()) <= 4)
+    assert.equal(await currentPin.count(), 1)
+    assert.ok((await currentPin.getAttribute('title')).startsWith(await shownDate()))
     const explanation = await panel.innerText()
     const held = await value()
     assert.ok(held > 27 && held < 365)
@@ -233,7 +238,7 @@ async function run(engine, output) {
     assert.equal(await value(), held)
     assert.equal(await panel.innerText(), explanation)
     assert.equal(await page.locator('#refinement').textContent(), '')
-    assert.equal(await panel.locator('svg').isVisible(), false)
+    assert.equal(await panel.locator('.timer').isVisible(), false)
     assert.equal(await play.innerText(), 'Continue')
     await play.tap()
     await page.waitForFunction(
@@ -251,6 +256,37 @@ async function run(engine, output) {
     await page.waitForFunction(() =>
       document.querySelector('#refinement').textContent.includes('1 older day'),
     )
+    assert.equal(await currentPin.count(), 0)
+    await pins.first().tap()
+    assert.equal(await panel.isVisible(), true)
+    assert.equal(await play.innerText(), 'Continue')
+    assert.ok((await currentPin.getAttribute('title')).startsWith(await shownDate()))
+    const storyDay = await value()
+    const visited = () =>
+      page.evaluate(() =>
+        window.events.filter((e) => e.event === 'story_opened').map((e) => e.properties.input),
+      )
+    assert.deepEqual(await visited(), ['pause', 'marker'])
+    for (const action of ['close', 'marker', 'Escape']) {
+      if (action !== 'close') await pins.first().tap()
+      assert.equal(await panel.isVisible(), true)
+      if (action === 'close') await page.locator('#dismissStory').tap()
+      if (action === 'marker') await currentPin.tap()
+      if (action === 'Escape') await page.keyboard.press('Escape')
+      assert.equal(await panel.isVisible(), false)
+      assert.equal(await value(), storyDay)
+      assert.equal(await play.innerText(), 'Continue')
+    }
+    assert.deepEqual(await visited(), ['pause', 'marker', 'marker', 'marker'])
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.events.filter((e) => e.event === 'story_dismissed').map((e) => e.properties.input),
+      ),
+      ['close', 'marker', 'escape'],
+    )
+    assert.equal(requests.includes('/clock/places.bin'), false)
+    await page.locator('#reset').tap()
+    assert.equal(await currentPin.count(), 0)
     await play.tap()
     await page.waitForTimeout(1150)
     await page.locator('#plot').press('Home')
@@ -303,6 +339,33 @@ async function run(engine, output) {
     assert.equal(await cityName(), 'Bellevue')
     assert.equal(await page.locator('.globe').count(), 0)
     failCurrent = false
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('weather.recent')))
+    assert.deepEqual(
+      saved.map((p) => p.place.split(',')[0]),
+      ['Bellevue', 'Seattle', 'Mumbai'],
+    )
+    await page.locator('#place').tap()
+    const input = page.locator('#query')
+    const options = page.locator('#matches button')
+    assert.equal(await options.filter({ hasText: 'Seattle' }).count(), 1)
+    assert.equal(await options.filter({ hasText: 'Bellevue' }).count(), 0)
+    assert.equal(await page.locator('#matches .section').first().textContent(), 'Recent')
+    await capture('recent')
+    await page.locator('#clearPlaces').tap()
+    assert.equal(await page.evaluate(() => localStorage.getItem('weather.recent')), null)
+    assert.equal(await page.locator('#matches .section').first().textContent(), 'Explore')
+    await input.fill('Banglore')
+    await options.filter({ hasText: 'Bengaluru' }).first().waitFor()
+    await input.fill('Paris, TX')
+    await options.filter({ hasText: 'Texas' }).first().waitFor()
+    assert.equal(await options.count(), 1)
+    await input.fill('Springfield')
+    await input.press('ArrowDown')
+    await input.press('ArrowDown')
+    await page.waitForTimeout(400)
+    assert.equal(await input.getAttribute('aria-activedescendant'), 'place-1')
+    await capture('autocomplete')
+    await page.locator('#search .close').tap()
     await page.evaluate(() => localStorage.clear())
     await page.goto(site + '/')
     await page.waitForSelector('.opening')
@@ -326,6 +389,12 @@ async function run(engine, output) {
     assert.equal(await page.evaluate(() => !!window.weatherCapture || !!window.posthog), false)
     assert.ok(!requests.slice(localStart).includes('/static/array.js'))
     instrumented = true
+    await page.goto(site + '/')
+    await ready()
+    assert.equal(
+      await page.evaluate(() => window.events.filter((e) => e.event === 'place_resumed').length),
+      1,
+    )
     await page.goto(site + '/?city=mumbai#01234')
     await ready()
     const choose = async (city) => {
@@ -337,7 +406,12 @@ async function run(engine, output) {
     const events = () => page.evaluate(() => window.events)
     const names = async () => (await events()).map((row) => row.event)
     assert.deepEqual((await names()).sort(), ['$pageview', 'clock_ready', 'history_loaded'])
-    await choose('Interlaken')
+    await page.locator('#place').tap()
+    await input.fill('Interlkaen')
+    await input.press('ArrowDown')
+    await input.press('Enter')
+    await page.waitForFunction(() => document.querySelector('#city').textContent === 'Interlaken')
+    await ready()
     assert.equal(await page.locator('.globe,.opening').count(), 0)
     const plot = page.locator('#plot')
     await plot.press('Home')
@@ -360,9 +434,11 @@ async function run(engine, output) {
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
     await page.locator('#play').tap()
-    await page.waitForTimeout(2150)
+    await panel.waitFor({ state: 'visible' })
+    assert.deepEqual(await visited(), [])
     assert.equal((await names()).filter((n) => n === 'date_examined').length, 2)
     await page.locator('#play').tap()
+    assert.deepEqual(await visited(), ['pause'])
     await page.locator('#sources').tap()
     await page.locator('#saveScene').click()
     assert.deepEqual(await page.evaluate(() => window.exportsRequested), ['png', 'json'])
@@ -379,6 +455,42 @@ async function run(engine, output) {
       assert.equal(checks.resized, 640)
     }
     await compare(false)
+    await pins.first().tap()
+    await page.locator('#showArt').tap()
+    const inset = page.locator('#painting canvas[aria-label]')
+    // Verify actual exported pixels against the dial with reduced motion.
+    // The gallery and print render the same 400×166 scene at 2× resolution.
+    const compareArt = async (selector, x, y) => {
+      const difference = await page.evaluate(
+        ({ selector, x, y }) => {
+          const face = document.querySelector('#weekArt')
+          const surface = document.querySelector(selector)
+          const pixels = (canvas, x, y) =>
+            canvas.getContext('2d').getImageData(x, y, face.width, face.height).data
+          const dial = pixels(face, 0, 0),
+            other = pixels(surface, x, y)
+          let sum = 0,
+            nonBlank = 0
+          for (let i = 0; i < dial.length; i += 4) {
+            if (dial[i + 3]) nonBlank++
+            for (let j = 0; j < 3; j++) sum += Math.abs(dial[i + j] - other[i + j])
+          }
+          return nonBlank ? sum / (nonBlank * 3) : Infinity
+        },
+        { selector, x, y },
+      )
+      assert.ok(difference < 0.5, selector + ' story diverged by ' + difference)
+    }
+    const storyLabel = await inset.getAttribute('aria-label')
+    await compareArt('#painting canvas[aria-label]', 0, 114)
+    assert.ok(storyLabel.includes(await page.locator('#measure').textContent()))
+    await page.locator('#artAction').tap()
+    assert.ok((await page.locator('#sheet canvas').getAttribute('aria-label')).includes(storyLabel))
+    await compareArt('#sheet canvas', 84, 1404)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
+    await page.locator('#dismissStory').tap()
     assert.equal(requests.length, network)
     await page.context().setOffline(false)
     await choose('Mumbai')
@@ -391,7 +503,7 @@ async function run(engine, output) {
     await page.locator('#place').tap()
     await page.locator('#query').fill('Sensitive test city')
     await page.locator('#query').press('Enter')
-    await page.waitForFunction(() => document.querySelector('#matches').textContent.includes('No match'))
+    await page.waitForFunction(() => document.querySelector('#searchStatus').textContent.includes('No match'))
     await page.locator('#search .close').tap()
     await page.locator('#theme').tap()
     await page.setViewportSize({ width: 320, height: 640 })
@@ -407,12 +519,20 @@ async function run(engine, output) {
       'place_compared',
       'methods_opened',
       'replay_started',
-      'print_viewed',
-      'landscape_opened',
+      'story_dismissed',
+      'story_transferred',
       'experience_error',
     ])
       assert.equal(count(event), 1, event)
     assert.equal(count('location_explored'), 4)
+    assert.equal(count('story_opened'), 2)
+    assert.equal(count('search_started'), 2)
+    assert.equal(count('print_viewed'), 2)
+    assert.equal(count('landscape_opened'), 2)
+    assert.deepEqual(
+      log.filter((row) => row.event === 'location_explored').map((row) => row.properties.input),
+      ['search', 'suggestion', 'recent', 'recent'],
+    )
     assert.deepEqual(
       log.filter((e) => e.event === 'export_requested').map((e) => e.properties.format),
       ['png', 'scene'],

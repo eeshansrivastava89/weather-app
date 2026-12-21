@@ -14,10 +14,16 @@ NODE_PATH=../eeshans-portfolio/node_modules/.pnpm/node_modules node tools/landsc
 
 The restart, concurrency and throttling tests use synthetic weather and map data and disposable local storage. The preview uses public providers and persists local data under `.wrangler/landscape-local/`. Rebuild after browser changes. Restart the emulator after Worker changes.
 
-Open [the clock](http://127.0.0.1:8787/). Select the city name to search by city or five-digit US ZIP. The red triangle marks today. Choose **Play year** to move from the oldest available day to today. A shorter history offers **Play days**. Drag the dial or use the arrows to pick a date, then choose Continue to play from there. The date stays selected across locations when available. Today follows the location’s local date. “Now” uses the device clock in the selected place’s time zone, even during replay. “As of” gives the weather sample’s local time.
+Open [the clock](http://127.0.0.1:8787/). Select the city name to search by city or five-digit US ZIP. The red triangle marks today. Weather symbols around the rim mark up to four changes in the selected place. Tap one to compare two weeks with the previous two. Tap the same marker, use × or press Escape to keep the date and close the comparison. Choose **Play year** to move from the oldest available day to today. A shorter history offers **Play days**. Drag the dial or use the arrows to pick a date, then choose Continue to play from there. The date stays selected across locations when available. Today follows the location’s local date. “Now” uses the device clock in the selected place’s time zone, even during replay. “As of” gives the weather sample’s local time.
 
 - Compare [Seattle](http://127.0.0.1:8787/?city=seattle), [Rio](http://127.0.0.1:8787/?city=rio), [Mumbai](http://127.0.0.1:8787/?city=mumbai) and [Albuquerque](http://127.0.0.1:8787/?city=albuquerque).
 - Move away from Midtown via [10001](http://127.0.0.1:8787/?zip=10001), [11101](http://127.0.0.1:8787/?zip=11101), [11375](http://127.0.0.1:8787/?zip=11375) and [11021](http://127.0.0.1:8787/?zip=11021).
+
+### Finding a place
+
+Tap the city name. **Recent** shows previous choices above **Explore**, which lists starter landscapes. The current location is omitted from the empty picker. Type a city, add a region to narrow it down (for example, `Paris, TX`), or enter a five-digit US ZIP. Choose a result by tapping it or using the arrow keys and Enter. No city is selected automatically.
+
+The [picker](clock/picker.mjs) loads a compressed [GeoNames](https://www.geonames.org/) index on first open. Its 31,735 populated places come from [cities15000](https://download.geonames.org/export/dump/cities15000.zip) and [first-level administrative regions](https://download.geonames.org/export/dump/admin1CodesASCII.txt), filtered and repacked with selected aliases under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The [matcher](clock/search.mjs) normalizes punctuation and Latin accents. Exact names and prefixes take priority. Longer names allow one or two edits, including transposed letters. Recency and population break ties. Smaller places and additional spellings depend on the online geocoder. ZIPs always require an exact lookup. Points represent places, not street addresses.
 
 ### Opening and travel in the local prototype
 
@@ -31,7 +37,11 @@ The 20 KB [land outlines](clock/land.bin) are bundled locally. The input is [Nat
 
 [Playback](clock/replay.mjs) uses the loaded scene without additional data requests. A full year takes about 12–18 seconds. The hand moves continuously while the illustration blends between dated samples. With reduced motion, playback steps through stills. Pause or drag for the exact reading under the hand. Continue moves forward from that day.
 
-Up to three comparisons replace the inner clock face for 2.5 seconds each. A progress arc shows when motion will resume. Snow and vegetation lead with the direction of change. Other readings show the difference between the two displayed values. Blue marks the earlier 14 days and orange marks the following 14 days through the selected date. Precipitation compares totals. Temperature, daylight, modeled snow, seasonal greenness and noon visibility compare means. Pausing on a comparison keeps it visible. Missing or incompatible observations disqualify a comparison. The selection rules help pace the illustration and do not establish statistical significance or official season dates.
+Up to four comparisons replace the inner clock face for 2.5 seconds each. A progress arc shows when motion will resume. Snow and vegetation lead with the direction of change. Other readings show the difference between the two displayed values. Blue marks the earlier 14 days and orange marks the following 14 days through the selected date. Precipitation compares totals. Ridge snow counts days with modeled cover on the highest visible crest. Temperature, daylight, local snow index, seasonal greenness and noon visibility compare means. Pausing on a comparison keeps it visible. Missing or incompatible observations disqualify a comparison. The selection rules help pace the illustration and do not establish statistical significance or official season dates.
+
+The [event detector](seasons/events.mjs) checks the surrounding weeks before reporting a sustained temperature or wet-day change. It aims for three markers, prioritizing weather. A **Local comparison** describes two contrasting periods without claiming a lasting shift. Short or steady histories can show fewer markers. The dial, replay and exported year share the same evidence and settings.
+
+Edit [event-settings.mjs](seasons/event-settings.mjs) to tune counts, signal priorities, periods, thresholds and weights. Run `node tools/check-events.mjs --explain` for a selection report, then rebuild the preview with `node tools/prepare-site.mjs`. See [selection rules and checks](docs/events.md).
 
 ## Reading the clock
 
@@ -60,7 +70,7 @@ The [weather loader](clock/weather.mjs) requests up to 30 extra days to initiali
 
 ## Render the same day outside the clock
 
-Select a date, then open **Landscape** using the picture icon in the header. Pause the animation or choose **Dated print** and **Save PNG**. The 1,800 × 2,250 print includes the location, date, readings, source credits and missing inputs. It uses a fixed animation time of zero, the current palette and the selected units. Closing the gallery returns to the selected date.
+Tap a marker to hold its story. Open **Landscape** with the picture icon in the header to carry that story into the animated landscape and dated print. Close the story first for the landscape alone. Pause the animation or choose **Dated print** and **Save PNG**. The 1,800 × 2,250 print includes the location, date, readings, source credits and missing inputs. It uses a fixed animation time of zero, the current palette and the selected units. Closing the gallery returns to the selected date.
 
 ### A saved year
 
@@ -72,7 +82,7 @@ To make two standalone HTML files, use a trusted scene downloaded from this vers
 NODE_PATH=../eeshans-portfolio/node_modules/.pnpm/node_modules node tools/edition.cjs scene.json 2026-01-14 .wrangler/edition
 ```
 
-Open `landscape.html` or `print.html` in the output directory. Each file embeds a single dated frame, including the exact coordinates. Both work offline without the clock, analytics or API credentials. The standalone print defaults to metric and the light palette. The builder refuses to overwrite existing files. Use a new directory for a different edition.
+Open `landscape.html` or `print.html` in the output directory. Each file embeds a single dated frame, including the exact coordinates and the supporting comparison if that date ends a story. Both work offline without the clock, analytics or API credentials. The standalone print defaults to metric and the light palette. The builder refuses to overwrite existing files. Use a new directory for a different edition.
 
 ### Reuse in another page
 
@@ -83,12 +93,15 @@ import { frameAt } from './seasons/scene.mjs'
 import { mountLandscape, makePrint } from './seasons/artwork.mjs'
 
 // The host provides parsed scene data and a sized, positioned container.
-const frame = frameAt(year, '2026-01-14')
+const date = year.events?.[0]?.date ?? year.days[0].date
+const frame = frameAt(year, date, { story: true })
 const player = mountLandscape(container, frame, {
   paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
 })
 const printCanvas = makePrint(frame)
 ```
+
+A frame only carries a story when explicitly requested for an exact marker date. The [story text](seasons/story.mjs) and [Canvas artwork](seasons/vignette.mjs) use the saved evidence. The host sets units with `metric`. The [daily chart and illustrated scenes](docs/events.md#drawing-the-story) share one drawing function across all three formats.
 
 Call `player.pause()` to freeze, `player.pause(false)` to resume and `player.destroy()` before removing the container. Each instance handles resize independently. The clock reserves space for its dial and controls. The landscape and print use the full canvas. For comparisons pass identical layout, dimensions, palette, device scale and animation time. Rasterization and system fonts can differ across devices.
 
@@ -106,7 +119,7 @@ The deployed Worker and local emulator share the `/v1/air` route. The clock load
 
 The clock fetches live weather in parallel with historical data and maps. The ten suggested locations have compressed starter files. Each contains a derived view and 338 days of older NASA POWER records. Starter files never supply current conditions. After 30 days the app bypasses the starter and fetches the same inputs on demand. Other locations request a shared landscape when enabled, with direct map requests as a fallback. The roughly 17 MB satellite atlas stays on the server except for the requested tile.
 
-The tab keeps six locations in memory. When Cache Storage is available the browser also keeps up to eight complete views keyed by latitude and longitude. This reveals previously viewed coordinates to anyone with access to the browser profile. Search labels and ZIPs are omitted from these cache entries. Separately, the browser remembers the last displayed place name and coordinates in local storage. It expires this entry on access after seven days without a successful load. The entry excludes the raw query and ZIP. Clear site data to forget it. Current readings expire at the next quarter-hour or a local date change. HTTP caching is disabled for weather refreshes. The standalone static preview contacts Open-Meteo directly. The loader checks saved entries on access, reusing them for up to seven days with a 30-day maximum map age. Clear site data to remove them.
+The tab keeps six locations in memory. When Cache Storage is available the browser also keeps up to eight complete views keyed by latitude and longitude. This reveals previously viewed coordinates to anyone with access to the browser profile. Search labels and ZIPs are omitted from these cache entries. Local storage holds the last destination and up to five successful picker choices. Each name and coordinate pair expires on access after seven days. Automatic refreshes do not extend that period. These entries exclude raw queries and ZIPs. Clear in the picker removes the saved choices and last destination. Weather caches and browser history are separate. Current readings expire at the next quarter-hour or a local date change. HTTP caching is disabled for weather refreshes. The standalone static preview contacts Open-Meteo directly. The loader checks saved entries on access, reusing them for up to seven days with a 30-day maximum map age. Clear site data to remove them.
 
 ### Shared weather
 
@@ -141,6 +154,7 @@ Check the network response for `/v1/landscape` from two independent browser prof
 The packaged inputs are sufficient to run the clock. To reproduce them from the repository root, use the source URLs at the top of [city-index.py](tools/city-index.py), a scratch directory for the [GIBS layers](tools/season-atlas.py), and the same local preview on port 8787. Rebuilding uses Python 3, libpng, curl and an existing Playwright Chromium installation. Point `PLAYWRIGHT_MODULE` and `CHROMIUM_EXECUTABLE` to existing paths if needed. The final command contacts weather and map providers. Regenerate starter files after changing the projection, skyline index or satellite tiles, and before they expire.
 
 ```sh
+python3 tools/search-index.py /tmp/cities15000.zip /tmp/admin1CodesASCII.txt
 python3 tools/city-index.py /tmp/cities15000.zip /tmp/ne_10m_populated_places_simple.geojson
 python3 tools/season-atlas.py /tmp/clock-world-data --download
 node tools/prepare-site.mjs
@@ -150,9 +164,11 @@ node tools/prepare-site.mjs
 
 ## Data and privacy
 
-Local preview means the app runs on this machine. The browser contacts [Zippopotam.us](https://www.zippopotam.us/) for ZIPs, [GeoNames via Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) for city searches, and weather and map providers for coordinates, geographic bounds or tile IDs. Explicit ZIP links put the ZIP in browser history. Local analytics are disabled. Neither local mode uses the deployed API. In the shared preview, coordinates also reach the local emulator. Its weather and landscape keys persist on disk independently of client data. Anyone with access to the stored keys can identify the requested points. Review provider quotas, licenses, caching and analytics privacy before release.
+Local preview means the app runs on this machine. The browser contacts [Zippopotam.us](https://www.zippopotam.us/) for five-digit ZIPs, [GeoNames via Open-Meteo](https://open-meteo.com/en/docs/geocoding-api) for city text after three characters and a 220 ms pause or an explicit two-character submission, and weather and map providers for coordinates, geographic bounds or tile IDs. Explicit ZIP links put the ZIP in browser history. Local analytics are disabled. Neither local mode uses the deployed API. In the shared preview, coordinates also reach the local emulator. Its weather and landscape keys persist on disk independently of client data. Anyone with access to the stored keys can identify the requested points. Review provider quotas, licenses, caching and analytics privacy before release.
 
 The [clock events](clock/metrics.mjs) measure deliberate comparison and artwork requests only when the [production loader](tools/analytics.js) is active. Two historical dates in a chosen place must each stay visible for two seconds and be at least 90 days apart. Automatic replay does not count. The loader keeps visitor and session IDs, removes search terms, locations and selected dates from event properties, and disables autocapture and recording. Export events indicate a request. Standalone art has no tracker.
+
+Use `search_started` once per edited picker opening and subsequent `location_explored` with search or ZIP input to estimate typed search success by session. `story_opened` requires tapping a marker or explicitly pausing on a story. It records the signal, evidence tier and action. `story_dismissed` counts explicit closes by button, marker or Escape. `story_transferred` marks the next distinct place with usable history after a deliberate story visit within that session. `place_resumed` means a saved place loaded automatically and can include reloads. Use separate sessions with the existing anonymous ID for return visits. None of these signals establish understanding.
 
 ## Private usage report
 

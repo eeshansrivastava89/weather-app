@@ -132,3 +132,16 @@ test('the clock keeps sun and moon clear of its rim at noon, sunset and across c
     }
   }
 })
+
+test('a standalone frame includes evidence only for its own requested marker', () => {
+  const data = record()
+  for (const [i, row] of data.samples.entries()) row.t = i < 210 ? -4 : 8
+  const year = JSON.parse(JSON.stringify(composeYear(data)))
+  const event = year.events[0]
+  assert.ok(event)
+  assert.equal(frameAt(year, event.date).story, undefined)
+  assert.deepEqual(frameAt(year, event.date, { story: true }).story, event)
+  assert.equal(frameAt(year, year.days.at(-1).date, { story: true }).story, undefined)
+  delete year.events
+  assert.equal(frameAt(year, event.date, { story: true }).story, undefined)
+})

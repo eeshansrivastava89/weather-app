@@ -1,16 +1,21 @@
+import { picker } from './picker.mjs'
 import { travel, prepareGlobe, dissolve, landscapeMs, assemblyMs, remember, lastPlace } from './journey.mjs'
 import { measurement } from './metrics.mjs'
 import { airFor, airReading, airNote } from './air.mjs'
 import { fresh as isFresh } from './weather.mjs'
-import { condition, locations, intervalMs, intervalStart } from './feed.mjs'
+import { locations } from './search.mjs'
+import { condition, intervalMs, intervalStart } from './feed.mjs'
 import { climate, composeYear, places, examples } from '../seasons/year.mjs'
 import { visibleRise, ridgeTemperature } from '../seasons/snow.mjs'
 import { frameAt } from '../seasons/scene.mjs'
 import { openGallery, saveScene } from './gallery.mjs'
 import { identity } from '../seasons/identity.mjs'
 import { landscape } from '../seasons/print.mjs'
-import { replay, hold, comparison as compareWeeks } from './replay.mjs'
-import { dial, geometry, hit, fmtDate } from './dial.mjs'
+import { replay, hold } from './replay.mjs'
+import { symbol } from './stories.mjs'
+import { comparison as compareWeeks, storyText } from '../seasons/story.mjs'
+import { drawStory, palette, series } from '../seasons/vignette.mjs'
+import { dial, geometry, hit, markerPosition, fmtDate } from './dial.mjs'
 const airEnabled = !!document.querySelector('meta[name="air-api"]')
 const choices = [...places, ...examples]
 const $ = (s) => document.querySelector(s)
@@ -75,65 +80,23 @@ function examine(input) {
   if (!metrics || !data) return
   metrics.examine(locationKey(data.place), data.days[index].date, index < data.days.length - 1, input)
 }
-function pickList(list, heading, source = 'suggestion') {
-  const box = $('#matches')
-  box.replaceChildren()
-  const title = document.createElement('div')
-  title.className = 'soft'
-  label(title, heading)
-  box.append(title)
-  for (const row of list) {
-    const b = document.createElement('button')
-    label(b, row.place)
-    b.onclick = () => {
-      $('#search').close()
-      load(row, false, source)
-    }
-    box.append(b)
-  }
-}
-let searching
+const openPicker = picker(choices, (row, source) => load(row, false, source), metrics)
 $('#place').onclick = () => {
   metrics?.cancel()
   play(false)
-  $('#query').value = ''
-  pickList(choices, 'Suggested locations')
-  $('#search').showModal()
-  $('#query').focus()
-}
-$('#query').oninput = () => {
-  searching?.abort()
-  if (!$('#query').value.trim()) pickList(choices, 'Suggested locations')
-  else $('#matches').replaceChildren()
-}
-$('#search').onclose = () => searching?.abort()
-$('#lookup').onsubmit = async (e) => {
-  e.preventDefault()
-  searching?.abort()
-  const controller = (searching = new AbortController())
-  const query = $('#query').value.trim()
-  label($('#matches'), 'Finding places…')
-  try {
-    const hits = await locations(query, AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]))
-    if (controller.signal.aborted) return
-    if (!hits.length) {
-      metrics?.action('experience_error', { category: 'no_match' })
-      label($('#matches'), 'No match. Try the city name alone.')
-    } else if (hits.length === 1 && hits[0].zip) {
-      $('#search').close()
-      load(hits[0], false, 'zip')
-    } else pickList(hits, 'Select a location', hits[0].zip ? 'zip' : 'search')
-  } catch {
-    if (controller.signal.aborted) return
-    metrics?.action('experience_error', { category: 'search' })
-    label($('#matches'), 'Could not find that place. Try another city or ZIP.')
-  }
+  openPicker(data?.place)
 }
 const gallery = $('#gallery')
 $('#showArt').onclick = () => {
   if (!data) return
   play(false)
-  openGallery(gallery, frameAt(year, data.days[index].date), { dark, metric }, reduced, metrics)
+  openGallery(
+    gallery,
+    frameAt(year, data.days[index].date, { story: !!highlight }),
+    { dark, metric },
+    reduced,
+    metrics,
+  )
   metrics?.action('landscape_opened')
 }
 $('#saveScene').onclick = () => {
@@ -306,7 +269,18 @@ async function load(place, refresh = false, source = 'initial') {
       result.air = air
       if (!presented) beginOpening(result.days)
       present(result, place, selected)
-      if (!presented) remember(place)
+      if (!presented && !refresh && (source !== 'initial' || linked || zip))
+        remember(place, source !== 'initial')
+      if (
+        !presented &&
+        !refresh &&
+        source === 'initial' &&
+        !zip &&
+        !linked &&
+        returning &&
+        result.days.length > 1
+      )
+        metrics?.action('place_resumed')
       metrics?.rendered(key, result.days.length, result.complete, result.pending)
       presented = true
     }
@@ -417,6 +391,8 @@ function localTime() {
 function rebuildYear() {
   year = composeYear(data)
   geo = geometry(year.days.map((day) => ({ ...day.reading, date: day.date, source: day.temperatureSource })))
+  geo.stops = year.events
+  markStops()
   const count = year.days.filter((day) => day.temperatureSource !== day.source).length
   const elevation = Number.isFinite(year.modelElevation)
     ? ' at a model elevation of ' + year.modelElevation + ' m'
@@ -575,25 +551,102 @@ function reading(d, current, length, relative) {
     .join('')
   return amount
 }
-function showComparison() {
+function dismissStory(input) {
+  if (!highlight) return
+  metrics?.action('story_dismissed', { input, mode: playing ? 'replay' : 'held' })
+  highlight = null
+  if (playing) play(false)
+  else showDay()
+  plot.focus({ preventScroll: true })
+}
+$('#dismissStory').onclick = () => dismissStory('close')
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !document.querySelector('dialog[open]')) dismissStory('escape')
+})
+function markStops() {
+  const group = $('#stops')
+  group.hidden = !geo.stops.length
+  group.replaceChildren(
+    ...geo.stops.map((stop) => {
+      const row = geo.rows[stop.index]
+      const [x, y] = markerPosition(row)
+      const pin = document.createElement('button')
+      pin.style.setProperty('--x', x)
+      pin.style.setProperty('--y', y)
+      pin.innerHTML = symbol(stop.kind)
+      pin.title = dayName(row.date) + ' · ' + compareWeeks(stop, metric).title
+      pin.ariaLabel = 'Show comparison for ' + pin.title
+      pin.onclick = () => {
+        if (highlight === stop) return dismissStory('marker')
+        endOpening()
+        metrics?.story(locationKey(data.place), stop, 'marker')
+        if (data.preview) data.automatic = false
+        // Select before pausing so a late archive waits for this comparison.
+        highlight = stop
+        if (playing) {
+          playing.hand = stop.index
+          play(false)
+        } else {
+          index = stop.index
+          showDay()
+        }
+        examine('dial')
+      }
+      // A drag can start on a pin. Transfer it to the dial once the
+      // pointer leaves the tap tolerance, without snapping to the stop.
+      pin.onpointerdown = (start) => {
+        if (start.button || drag != null) return
+        pin.setPointerCapture(start.pointerId)
+        pin.onpointermove = (e) => {
+          if (!pin.hasPointerCapture(e.pointerId)) return
+          if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 6) beginScrub(e)
+        }
+      }
+      return pin
+    }),
+  )
+}
+const storyCanvas = $('#weekArt')
+const storyInk = storyCanvas.getContext('2d')
+storyInk.scale(2, 2)
+let storyStart, points
+function paintStory() {
+  const age = reduced.matches ? 0 : elapsed - storyStart
+  const reveal = reduced.matches ? 1 : 1 - (1 - Math.min(1, age / 0.68)) ** 3
+  drawStory(storyInk, highlight, age, reveal, points)
+}
+function showComparison(words) {
+  const group = $('#stops')
+  const active = group.children[geo.stops.indexOf(highlight)]
+  const previous = group.querySelector('[aria-current]')
+  if (previous !== active) {
+    previous?.removeAttribute('aria-current')
+    active?.setAttribute('aria-current', 'true')
+  }
   const panel = $('#comparison')
+  $('#dismissStory').hidden = !highlight
   panel.hidden = !highlight
   panel.classList.toggle('timed', !!playing && !!highlight)
   if (!highlight) return
   panel.style.setProperty('--hold', hold + 'ms')
-  const { title, delta, before, after, story } = compareWeeks(highlight, metric)
-  const period = (start, end) => {
-    const a = data.days[start].date
-    const b = data.days[end].date
-    return dayName(a) + '–' + (a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(-2)) : dayName(b))
+  const { title, delta, before, after, story, tag, periods } = words
+  if (previous !== active) {
+    panel.dataset.kind = highlight.kind
+    const [sky, , , ink] = palette(highlight)
+    panel.style.setProperty('--sky', sky)
+    panel.style.setProperty('--ink', ink)
+    storyStart = elapsed
+    points = series(highlight)
   }
+  paintStory()
+  label($('#evidenceType'), tag)
   label($('#measure'), title)
   label($('#delta'), story || delta)
   $('#delta').toggleAttribute('data-story', !!story)
   $('#delta').toggleAttribute('data-wide', delta.length > 7)
-  label($('#firstPeriod'), period(index - 27, index - 14))
+  label($('#firstPeriod'), periods[0])
   label($('#firstValue'), before)
-  label($('#lastPeriod'), period(index - 13, index))
+  label($('#lastPeriod'), periods[1])
   label($('#lastValue'), after)
 }
 
@@ -672,6 +725,7 @@ function showDay(paint = true) {
           .join(' ')
       : '',
   )
+  const words = highlight && storyText(highlight, metric)
   const note = destination
     ? flight
       ? 'To ' +
@@ -680,31 +734,33 @@ function showDay(paint = true) {
         Math.round(flight.km * (metric ? 1 : 1 / 1.609344)).toLocaleString('en-US') +
         (metric ? ' km' : ' mi')
       : 'Loading ' + destination + '…'
-    : highlight || playing
-      ? ''
-      : data.preview
-        ? data.failed
-          ? 'Archive · Live weather unavailable'
-          : 'Archive · Loading today’s weather…'
-        : data.days.length === 1
-          ? data.pending
-            ? 'Loading the year…'
-            : 'Today only · History unavailable'
-          : !data.full
-            ? data.days.length + (data.pending ? ' days · Loading the year…' : ' days available')
-            : (low && airReading(air, metric)) ||
-              distance ||
-              comparison ||
-              (current
-                ? 'Drag the rim to explore the past year.'
-                : index >= 29
-                  ? 'Precipitation over 30 days · ' + rain30
-                  : 'Daily precipitation · ' + amount)
+    : highlight
+      ? words.caption
+      : playing
+        ? ''
+        : data.preview
+          ? data.failed
+            ? 'Archive · Live weather unavailable'
+            : 'Archive · Loading today’s weather…'
+          : data.days.length === 1
+            ? data.pending
+              ? 'Loading the year…'
+              : 'Today only · History unavailable'
+            : !data.full
+              ? data.days.length + (data.pending ? ' days · Loading the year…' : ' days available')
+              : (low && airReading(air, metric)) ||
+                distance ||
+                comparison ||
+                (current
+                  ? 'Drag the rim to explore the past year.'
+                  : index >= 29
+                    ? 'Precipitation over 30 days · ' + rain30
+                    : 'Daily precipitation · ' + amount)
   $('#insight').classList.toggle(
     'important',
     !!destination || !!playing || !!highlight || airEnabled || km != null || data.rise >= 500 || !data.full,
   )
-  showComparison()
+  showComparison(words)
   label($('#insight'), current && data.stale && retryPlace ? 'Update delayed · Retrying automatically' : note)
   label($('#hubDay'), dayName(d.date))
   label($('#hubYear'), d.date.slice(0, 4))
@@ -716,7 +772,13 @@ function showDay(paint = true) {
   if (!paint) return
   const reveal = opening?.reveal ?? 1
   scene.paint(frameAt(year, d.date), dark, reduced.matches ? 0 : elapsed, opening?.landscape ?? 1)
-  viz.draw({ geo, index, reveal, comparing: !!highlight, replayFrom: playing?.from })
+  viz.draw({
+    geo,
+    index,
+    reveal,
+    comparing: highlight && highlight.values.length / 2,
+    replayFrom: playing?.from,
+  })
 }
 function setDay(i) {
   const next = Math.max(0, Math.min(i, data.days.length - 1))
@@ -741,7 +803,7 @@ function startReplay(rewind) {
   highlight = null
   const now = performance.now()
   playing = {
-    timeline: replay(year.days, index, rewind),
+    timeline: replay(year.days.length, geo.stops, index, rewind),
     start: now,
     from: index,
     lastPaint: now,
@@ -790,13 +852,22 @@ function replayFrame(t) {
     showDay(false)
     if (advance) scene.paint(frameAt(year, data.days[index].date), dark, reduced.matches ? 0 : elapsed)
   } else if (stop || reduced.matches) return
-  viz.draw({ geo, index: playing.hand, position, replayFrom: playing.from, comparing: !!stop })
+  viz.draw({
+    geo,
+    index: playing.hand,
+    position,
+    replayFrom: playing.from,
+    comparing: stop && stop.values.length / 2,
+  })
 }
 $('#play').onclick = () => {
   endOpening()
   play(!playing)
   if (playing) metrics?.action('replay_started')
-  else examine('pause')
+  else {
+    if (highlight) metrics?.story(locationKey(data.place), highlight, 'pause')
+    examine('pause')
+  }
 }
 function seek(i, input = 'step') {
   if (playing) play(false)
@@ -836,7 +907,10 @@ function scrub(e) {
   return true
 }
 plot.onpointerdown = (e) => {
-  if (!data || e.button || drag) return
+  if (!e.button) beginScrub(e)
+}
+function beginScrub(e) {
+  if (!data || drag != null) return
   play(false)
   metrics?.cancel()
   drag = e.pointerId
@@ -870,6 +944,7 @@ function animate(t) {
       pendingMove = null
     }
     if (playing) replayFrame(t)
+    if (highlight && repaintAir) paintStory()
     // A date change already repaints both layers with the new elapsed time.
     if (repaintAir && index === previous) scene.atmosphere(elapsed)
   }

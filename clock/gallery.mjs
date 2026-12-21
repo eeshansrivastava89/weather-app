@@ -39,7 +39,8 @@ export function openGallery(dialog, frame, style, reduced, metrics) {
   find('artDate').textContent = editionDate(frame)
   find('artStatus').textContent = ''
   dialog.querySelector('details').open = false
-  find('artCredits').textContent = frame.credits.join(' · ')
+  find('artCredits').textContent = [frame.story?.source, ...frame.credits].filter(Boolean).join(' · ')
+  view.setAttribute('role', frame.story ? 'group' : 'img')
   view.setAttribute('aria-label', frame.place.name + ', ' + editionDate(frame))
   dialog.showModal()
   const player = mountLandscape(view, frame, { ...style, paused: reduced.matches })

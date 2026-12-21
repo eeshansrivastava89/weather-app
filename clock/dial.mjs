@@ -35,6 +35,10 @@ export function geometry(days) {
   })
   return { rows, origin, min, max, radius }
 }
+// Unit vector from the center to the dated tick. CSS sets the outer radius.
+export function markerPosition(row) {
+  return [Math.sin(row.a), -Math.cos(row.a)]
+}
 export function hit(x, y, geo) {
   const angle = Math.atan2(x, -y) / tau
   const index = (Math.floor(((angle + 1) % 1) * 365) + geo.origin + 365) % 365
@@ -232,8 +236,8 @@ export function dial(canvas) {
       if (replayFrom != null) arc(geo.rows[replayFrom].a, a, 254, rust + 'aa', 2.5)
       if (comparing) {
         const step = tau / 365
-        arc(a - 27.5 * step, a - 14 * step, 254, theme[4], 6)
-        arc(a - 13 * step, a, 254, rust, 6)
+        arc(a - (2 * comparing - 0.5) * step, a - comparing * step, 254, theme[4], 6)
+        arc(a - (comparing - 1) * step, a, 254, rust, 6)
       }
       c.restore()
     }

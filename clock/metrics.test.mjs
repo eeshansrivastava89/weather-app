@@ -170,3 +170,28 @@ test('reselecting the same point and a refresh that replaces the date do not cou
   assert.ok(!events.includes('date_examined'))
   assert.ok(!events.includes('place_compared'))
 })
+
+test('a deliberate story carries over to the next distinct usable location only once', (t) => {
+  const { tracker, events, key, pick, count } = scenario(t)
+  const story = { kind: 'ridge', tier: 'comparison', date: '2026-02-20', source: 'location' }
+  pick(key, 'initial')
+  tracker.story(key, story, 'marker')
+  assert.deepEqual(events.at(-1), {
+    event: 'story_opened',
+    kind: 'ridge',
+    tier: 'comparison',
+    input: 'marker',
+  })
+  pick(key)
+  tracker.begin('search')
+  tracker.rendered('different', 1, false, true)
+  assert.equal(count('story_transferred'), 0)
+  tracker.rendered('different', 365, true, false)
+  pick(key)
+  assert.equal(count('story_transferred'), 1)
+  tracker.story(key, story, 'pause')
+  tracker.reset()
+  pick('new')
+  assert.equal(count('story_transferred'), 1)
+  assert.ok(!JSON.stringify(events).includes(key))
+})

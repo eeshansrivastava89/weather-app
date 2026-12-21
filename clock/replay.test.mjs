@@ -1,10 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { changes, comparison, replay } from './replay.mjs'
+import { symbol } from './stories.mjs'
+import { series } from '../seasons/vignette.mjs'
+import { comparison, detail } from '../seasons/story.mjs'
+import { discover } from '../seasons/events.mjs'
+import { replay } from './replay.mjs'
 
 // Deterministic fixtures for threshold and time-boundary checks only.
 function sample(n = 365) {
   return Array.from({ length: n }, (_, i) => ({
+    date: new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10),
     source: 'test',
     reading: { t: i < 180 ? 3 : 17, rain: i < 270 ? 0 : 8 },
     length: 12,
@@ -17,7 +22,7 @@ function sample(n = 365) {
 
 test('replay finds separated changes and pairs two actual fortnights, with units', () => {
   const rows = sample()
-  const stops = changes(rows)
+  const stops = discover(rows)
   assert.deepEqual(
     stops.map((s) => [s.index, s.kind]),
     [
@@ -38,13 +43,13 @@ test('replay finds separated changes and pairs two actual fortnights, with units
   assert.equal(comparison(stops[2], true).delta, '+112 mm')
   assert.equal(comparison(stops[2], false).delta, '+4.4 in')
   assert.equal(comparison({ kind: 'daylight', before: 12, after: 11.1 }).delta, '−54 min')
-  assert.deepEqual(changes(rows), stops)
+  assert.deepEqual(discover(rows), stops)
 })
 
 test('steady weather, missing signals and feed boundaries never force a highlight', () => {
   const rows = sample(45)
   rows.at(-1).reading.rain = 800
-  assert.deepEqual(changes(rows), [])
+  assert.deepEqual(discover(rows), [])
   for (const [i, d] of rows.entries()) {
     d.source = i < 19 ? 'one' : 'two'
     d.reading.t = i < 19 ? 0 : 25
@@ -52,11 +57,11 @@ test('steady weather, missing signals and feed boundaries never force a highligh
     d.greenWeight = 0.6
     d.green = i < 19 ? 0 : 0.85
   }
-  assert.deepEqual(changes(rows), [])
+  assert.deepEqual(discover(rows), [])
   rows.forEach((d, i) => {
     d.air = i === 19 ? null : { source: 'model', visibility: i < 19 ? 1000 : 18000 }
   })
-  assert.deepEqual(changes(rows), [])
+  assert.deepEqual(discover(rows), [])
 })
 
 test('a stable source can highlight visibility, seasonal greenery or daylight even without rain', () => {
@@ -64,26 +69,30 @@ test('a stable source can highlight visibility, seasonal greenery or daylight ev
   rows.forEach((d, i) => {
     d.air = { source: 'model', visibility: i < 19 ? 1500 : 18500 }
   })
-  assert.equal(changes(rows)[0].kind, 'visibility')
+  assert.equal(discover(rows)[0].kind, 'visibility')
   rows.forEach((d, i) => {
     d.air = null
     d.greenWeight = 1
     d.green = i < 19 ? 0.1 : 0.42
   })
-  assert.equal(changes(rows)[0].kind, 'green')
-  assert.equal(comparison(changes(rows)[0]).story, 'Greener')
+  assert.equal(discover(rows)[0].kind, 'green')
+  assert.equal(comparison(discover(rows)[0]).story, 'Greener')
   rows.forEach((d, i) => {
     d.green = null
     d.length = 18 - i * 0.1
   })
-  const [light] = changes(rows)
+  assert.deepEqual(discover(rows), [], 'a constant rate has no unusual window')
+  rows.forEach((d, i) => {
+    d.length = 18 - Math.max(0, i - 9) ** 2 * 0.004
+  })
+  const [light] = discover(rows)
   assert.equal(light.kind, 'daylight')
   assert.ok(light.before > light.after)
 })
 
 test('replay moves forward, holds real change dates and finishes in 12–18 seconds', () => {
   for (const rows of [sample(), sample().map(() => sample(1)[0])]) {
-    const track = replay(rows, 0, true)
+    const track = replay(rows.length, discover(rows), 0, true)
     assert.ok(track.duration >= 12000 && track.duration <= 18000)
     assert.equal(track.at(550).position, 0)
     for (const reduced of [true, false]) {
@@ -113,9 +122,61 @@ test('continuing on a partial arc skips completed stops and never wraps', () => 
     [2, 0],
     [365, 363],
   ]) {
-    const track = replay(sample(length), start, false)
+    const track = replay(length, discover(sample(length)), start, false)
     assert.equal(track.at(-1).position, start)
     assert.ok(track.stops.every((s) => s.index > start))
     assert.deepEqual(track.at(track.duration + 1), { position: length - 1, done: true })
   }
+})
+
+test('the story traces the selected 28 days and its caption uses the same values', () => {
+  const rows = sample()
+  const [snow, temp, rain] = discover(rows)
+  for (const stop of [snow, temp, rain]) {
+    assert.equal(stop.values.length, 28)
+    assert.equal(stop.values.at(-1), stop.kind === 'precip' ? stop.after / 14 : stop.after)
+    assert.ok(series(stop).every((p) => Number.isFinite(p.height)))
+    assert.doesNotMatch(symbol(stop.kind), /undefined/)
+  }
+  const day = (i) => 'day ' + (i + 1)
+  assert.equal(detail(snow, day, true), 'The snow index hit zero on day 15.')
+  assert.equal(detail(temp, day, false), '14 of 14 days above the prior median.')
+  assert.equal(detail(rain, day, true), 'Wet days (≥1 mm) · 0 → 14')
+  assert.equal(replay(rows.length, [snow, temp, rain], snow.index, false).stops[0], temp)
+})
+
+test('four distinct comparisons still fit the replay budget and produce readable marks', () => {
+  const rows = sample()
+  rows.forEach((d, i) => {
+    d.air = { source: 'model', visibility: i < 115 ? 13000 : 2000 }
+  })
+  const events = discover(rows)
+  assert.equal(events.length, 4)
+  const track = replay(rows.length, events, 0, true)
+  assert.ok(track.duration <= 18000)
+  for (const event of events) {
+    assert.doesNotMatch(
+      symbol(event.kind) + detail(event, (i) => event.dates[i], true),
+      /undefined|NaN|Infinity/,
+    )
+  }
+})
+
+test('ridge days and custom periods have matching labels and artwork', () => {
+  const days = sample()
+  days.forEach((d, i) => {
+    d.mountainSnow = { cover: i < 105 ? 400 : null }
+  })
+  const events = discover(
+    days,
+    { selection: { periodDays: 10 }, precip: { wetDayMm: 2 }, enabled: { snow: false } },
+    772,
+  )
+  const [ridge, temp, rain] = events
+  assert.equal(comparison(ridge, true).delta, '−10 days')
+  assert.equal(detail(ridge, String, true), 'Modeled snow cover · 772 m above town')
+  assert.match(detail(ridge, String, false), /2,533 ft/)
+  assert.doesNotMatch(symbol(ridge.kind), /undefined|NaN/)
+  assert.match(detail(temp, String, true), /10 of 10/)
+  assert.match(detail(rain, String, true), /2 mm\) · 0 → 10/)
 })

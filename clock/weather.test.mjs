@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { shiftDate } from './feed.mjs'
-import { geometry, hit } from './dial.mjs'
+import { geometry, hit, markerPosition } from './dial.mjs'
 import { daylight } from '../seasons/scene.mjs'
 import { climate } from './weather.mjs'
 
@@ -18,6 +18,8 @@ test('January is north and each day round-trips through pointer coordinates, eve
   for (const rows of [days, series('2026-04-01', 91), series('2025-11-30', 70)]) {
     const g = geometry(rows)
     for (const [i, row] of g.rows.entries()) {
+      const [x, y] = markerPosition(row)
+      assert.equal(hit(x, y, g), i)
       assert.equal(hit(row.to[0] - 310, row.to[1] - 310, g), i)
       if (row.date.endsWith('01-01')) assert.ok(Math.abs(row.a) < 0.01)
       if (row.date.endsWith('04-01')) assert.ok(Math.abs(row.a - Math.PI / 2) < 0.03)

@@ -129,3 +129,24 @@ test('PostHog output strips automatic URLs, referrers, nested user data and unex
   for (const event of ['$autocapture', '$snapshot', '$exception', 'unknown', 'location_explored'])
     assert.equal(config.before_send({ ...sample, event }), null)
 })
+
+test('story and search telemetry drops locations, dates, free text and invalid categories', () => {
+  const { capture, posthog } = browser('weather.eeshans.com')
+  const props = {
+    kind: 'ridge',
+    tier: 'comparison',
+    input: 'marker',
+    query: '01234',
+    source: 'station',
+    date: '2026-01-01',
+  }
+  capture('story_opened', props)
+  capture('story_opened', { ...props, kind: 'private' })
+  capture('story_opened', { ...props, input: 'automatic' })
+  capture('story_dismissed', { ...props, mode: 'held' })
+  for (const name of ['search_started', 'place_resumed', 'story_transferred']) capture(name, props)
+  assert.equal(posthog.length, 5)
+  assert.deepEqual({ ...posthog[0][2] }, { kind: 'ridge', tier: 'comparison', input: 'marker' })
+  assert.deepEqual({ ...posthog[1][2] }, { input: 'marker', mode: 'held' })
+  for (const event of posthog.slice(2)) assert.deepEqual({ ...event[2] }, {})
+})

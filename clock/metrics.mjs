@@ -10,6 +10,7 @@ export function measurement(capture, visible, now = () => performance.now()) {
     selection,
     selected,
     compared,
+    storyPlace,
     transferred = false
   const examined = new Map()
 
@@ -21,7 +22,7 @@ export function measurement(capture, visible, now = () => performance.now()) {
   function reset() {
     cancel()
     examined.clear()
-    compared = selected = undefined
+    storyPlace = compared = selected = undefined
     transferred = false
   }
 
@@ -67,6 +68,10 @@ export function measurement(capture, visible, now = () => performance.now()) {
         input: selection.source,
         transfer: compared && compared !== key ? 'other' : 'none',
       })
+      if (storyPlace && storyPlace !== key) {
+        send('story_transferred')
+        storyPlace = undefined
+      }
       if (!transferred && examined.size > 1) {
         send('place_compared')
         transferred = true
@@ -98,10 +103,18 @@ export function measurement(capture, visible, now = () => performance.now()) {
     }, 2000)
   }
 
+  // Only direct marker activation or pausing on a story counts. The place
+  // stays in this closure and is forgotten after a transfer or session reset.
+  function story(key, { kind, tier }, input) {
+    active()
+    storyPlace = key
+    send('story_opened', { kind, tier, input })
+  }
+
   function action(name, props) {
     cancel()
     active()
     send(name, props)
   }
-  return { begin, rendered, examine, cancel, action, reset }
+  return { begin, rendered, examine, cancel, action, story, reset }
 }

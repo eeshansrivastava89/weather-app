@@ -110,16 +110,22 @@
               <div id="hubYear"></div>
             </div>
             <div id="comparison" role="status" aria-atomic="true" hidden>
-              <svg aria-hidden="true" viewBox="0 0 100 100">
+              <svg class="timer" aria-hidden="true" viewBox="0 0 100 100">
                 <circle cx="50" cy="50" r="48" pathLength="100" />
               </svg>
               <div id="measure"></div>
+              <div id="evidenceType"></div>
               <strong id="delta"></strong>
+              <canvas id="weekArt" width="800" height="332" aria-hidden="true"></canvas>
               <div class="periods">
                 <div><span id="firstPeriod"></span><b id="firstValue"></b></div>
                 <div><span id="lastPeriod"></span><b id="lastValue"></b></div>
               </div>
             </div>
+            <button id="dismissStory" aria-label="Close comparison" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8m0-8-8 8"/></svg>
+            </button>
+            <div id="stops" role="group" aria-label="Replay highlights" hidden></div>
           </div>
           <figcaption>
             <div id="transport">
@@ -168,20 +174,20 @@
       </div>
       <div id="artStatus" role="status"></div>
     </dialog>
-    <dialog class="ph-no-capture" id="search">
+    <dialog class="ph-no-capture" id="search" aria-labelledby="searchTitle">
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
-      <h2>Change location</h2>
+      <h2 id="searchTitle">Change location</h2>
       <form id="lookup">
-        <input
-          id="query"
-          aria-label="City or US ZIP"
-          required
-          maxlength="90"
-          type="search"
-          placeholder="City or US ZIP"
-        /><button class="solid">Search</button>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></svg>
+        <input id="query" aria-label="City or US ZIP" maxlength="90" type="search" autofocus
+          role="combobox" aria-expanded="true" aria-controls="matches" aria-autocomplete="list"
+          placeholder="City or US ZIP" enterkeyhint="search" autocomplete="off" spellcheck="false"/>
       </form>
-      <div id="matches" aria-live="polite"></div>
+      <div id="results">
+        <button id="clearPlaces" hidden aria-label="Clear recent locations">Clear</button>
+        <div id="matches" role="listbox" aria-label="Locations"></div>
+        <div id="searchStatus" role="status"></div>
+      </div>
     </dialog>
     <dialog id="methods">
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
@@ -198,18 +204,36 @@
         coastlines and follows a great circle. Short trips use a magnified compass.
       </p>
       <p>
-        The red triangle marks today. Play year starts at the oldest day and runs up to today.
+        The red triangle marks today. Weather symbols around the rim mark the stops. Select one to compare two stretches of weather.
+        Play year starts at the oldest day and runs up to today.
         Drag the hand to start from a different date. Each spoke spans one day’s low and high.
         Warmer days are redder. The fine line tracks the mean
         temperature over the last seven days, using fewer days at the start. Blue marks point inward with the
         square root of daily precipitation, scaled to the wettest day.
       </p>
       <p>
-        Replay shows up to three changes on the clock face. Each compares two weeks (blue) with the next two
-        (orange) ending on the displayed date. Precipitation uses totals. The other comparisons
-        use averages. The modeled snow index runs from 0 to 1. Greenness uses a seasonal satellite index (NDVI).
-        The highlights are illustrative. Pause to read a comparison
-        or drag to any day.
+        Blue shows the earlier period and orange the next. The date marks the last day.
+        The illustration interprets the change. The strip beneath it plots daily values.
+        A pale band marks the specific days behind a burst, streak or quick change.
+        The numbers compare precipitation totals, days with modeled
+        ridge snow or averages for the other signals. Tap again or use × to return to that day.
+        Open Landscape while a marker is selected to include the story in a dated print.
+      </p>
+      <h3>Why these dates?</h3>
+      <p>
+        The clock looks for changes that stand out here. It checks the weeks on either side
+        before calling a temperature or wet spell a lasting shift. A downpour can stand out on its own.
+        Precipitation includes the water equivalent of snow.
+      </p>
+      <p>
+        A “Local comparison” shows two contrasting periods in this record. It makes no claim
+        about how long the change lasted. Weather comes first. Short, patchy or steady records
+        can have fewer markers.
+      </p>
+      <p>
+        Ridge snow counts days the model puts snow cover on the highest visible ridge.
+        Snow in town uses a separate modeled index from 0 to 1. Greenness follows a 2025
+        seasonal satellite profile (NDVI).
       </p>
       <p>
         <a href="https://open-meteo.com/en/docs">Open-Meteo</a> supplies current conditions and recent days in
@@ -221,7 +245,7 @@
       <p>
         The clock refreshes on the quarter hour. Visitors at the same coordinates can share a reading
         until the next update. If an update is late, “Saved” marks the last reading.
-        This browser remembers the last place name and coordinates for seven days and can cache eight views. The previous 90 days refresh after local midnight.
+        This browser remembers up to five choices for seven days and can cache eight views. The previous 90 days refresh after local midnight.
         NASA history can be reused for seven days and landscapes for 30 days.
       </p>
       <div id="airMethods" hidden>
@@ -285,10 +309,17 @@
         Wind, inversions, glaciers and extra precipitation on mountain slopes can change the result.
         This illustration does not measure snow depth or trail conditions.
       </p>
+      <h3>Finding a place</h3>
+      <p>
+        City suggestions use a local index adapted from <a href="https://www.geonames.org/">GeoNames</a>
+        (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).
+        Open-Meteo checks city names after three characters and a pause, or when you submit two letters.
+        Five-digit US ZIPs go to <a href="https://www.zippopotam.us/">Zippopotam.us</a>.
+        Clear removes saved choices and the last destination from this browser. Cached weather stays separate.
+      </p>
       <h3>Drawing the landscape</h3>
       <p>
-        City and ZIP searches use GeoNames via Open-Meteo and
-        <a href="https://www.zippopotam.us/">Zippopotam.us</a>. The clock compares
+        The clock compares
         24 directions for prominent ridges and water in the foreground. Fixed district and distant skyline views take priority.
         Tall landmarks can also guide the camera. On flat ground, a long waterway can guide the view.
         Otherwise the clock looks east. Mountains use

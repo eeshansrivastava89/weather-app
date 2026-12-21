@@ -1,4 +1,49 @@
 import { landscape } from './print.mjs'
+import { drawStory, palette, series } from './vignette.mjs'
+import { storyText } from './story.mjs'
+
+// A wide plate fits the print. Narrow frames stack the title, art and dates.
+// Keep chart pixels independent of font metrics and terrain resolution.
+function plate(event, metric) {
+  const words = storyText(event, metric)
+  const { title, delta, periods, before, after, caption, tag } = words
+  const points = series(event)
+  const [top, , , ink] = palette(event)
+  const label = [tag, title, delta, periods[0], before, periods[1], after, caption].join('. ')
+  function paint(c, seconds, compact) {
+    c.save()
+    const width = compact ? 400 : 816
+    c.fillStyle = ink
+    c.fillRect(0, 0, width, compact ? 282 : 184)
+    c.fillStyle = top
+    c.fillRect(0, 0, 400, compact ? 64 : 18)
+    c.save()
+    c.translate(0, compact ? 57 : 9)
+    drawStory(c, event, seconds, 1, points)
+    c.restore()
+    function text(value, x, y, size, limit, color = '#fff3dd', align = 'left') {
+      c.fillStyle = color
+      c.textAlign = align
+      c.font = size + 'px Helvetica Neue,Arial,sans-serif'
+      c.fillText(value, x, y, limit)
+    }
+    const x = compact ? 18 : 424
+    text(tag, x, compact ? 22 : 29, 15, 200, '#ddd3c0')
+    text(title, x, compact ? 48 : 62, compact ? 21 : 25, 202)
+    text(delta, width - 18, compact ? 45 : 62, compact ? 32 : 34, 150, '#fff3dd', 'right')
+    for (let i = 0; i < 2; i++) {
+      const color = i ? '#ffae75' : '#94e5f1'
+      if (compact) text(periods[i] + '  ·  ' + (i ? after : before), x + i * 190, 241, 17, 173, color)
+      else {
+        text(periods[i], x + i * 190, 94, 18, 174, color)
+        text(i ? after : before, x + i * 190, 133, 34, 174, color)
+      }
+    }
+    text(caption, x, compact ? 268 : 165, 16, 365)
+    c.restore()
+  }
+  return { paint, label }
+}
 
 // Hosts choose the viewport and elapsed time. Both still and moving art use
 // the same painter and layers as the clock. No location or network adapter.
@@ -8,12 +53,27 @@ function layers(doc) {
   return { land, air, painter: landscape(land, air) }
 }
 
-export function mountLandscape(host, frame, { dark = false, paused = false, layout = {} } = {}) {
+export function mountLandscape(
+  host,
+  frame,
+  { dark = false, paused = false, layout = {}, metric = true } = {},
+) {
   const doc = host.ownerDocument
   const { land, air, painter } = layers(doc)
   for (const el of [land, air]) {
     el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
     host.append(el)
+  }
+  const story = frame.story && plate(frame.story, metric)
+  const inset = story && doc.createElement('canvas')
+  let compact
+  if (inset) {
+    inset.setAttribute('role', 'img')
+    inset.dataset.story = frame.story.kind
+    inset.setAttribute('aria-label', story.label)
+    inset.style.cssText =
+      'position:absolute;left:50%;transform:translateX(-50%);height:auto;pointer-events:none;border-radius:8px;box-shadow:0 4px 24px #12253840'
+    host.append(inset)
   }
   let elapsed = 0,
     last = null,
@@ -30,6 +90,16 @@ export function mountLandscape(host, frame, { dark = false, paused = false, layo
     sizeKey = key
     painter.size({ ...layout, width, height, ratio })
     painter.paint(frame, dark, elapsed)
+    if (inset) {
+      compact = width < 620 && height > width
+      inset.width = (compact ? 400 : 816) * 2
+      inset.height = (compact ? 282 : 184) * 2
+      inset.style.width = Math.min(width * 0.89, compact ? 360 : 684, height * (compact ? 0.52 : 1.45)) + 'px'
+      inset.style.top = height < 480 ? '32%' : 'max(var(--story-top, 40px), 12%)'
+      const ctx = inset.getContext('2d')
+      ctx.scale(2, 2)
+      story.paint(ctx, elapsed, compact)
+    }
   }
   function animate(now) {
     if (last === null) last = now
@@ -37,6 +107,7 @@ export function mountLandscape(host, frame, { dark = false, paused = false, layo
       elapsed += Math.min(0.1, (now - last) / 1000)
       last = now
       painter.atmosphere(elapsed)
+      if (inset) story.paint(inset.getContext('2d'), elapsed, compact)
     }
     id = requestAnimationFrame(animate)
   }
@@ -62,6 +133,7 @@ export function mountLandscape(host, frame, { dark = false, paused = false, layo
       doc.removeEventListener('visibilitychange', sync)
       land.remove()
       air.remove()
+      inset?.remove()
     },
   }
 }
@@ -173,7 +245,7 @@ export function makePrint(frame, { dark = false, metric = true } = {}) {
   type(region.join(', '), 44, 192, 490, 21, sans, soft)
   type(editionDate(frame), 858, 156, 280, 29, serif, ink, true)
   type(
-    frame.current ? frame.current.time.slice(11) + ' LOCAL' : 'DAILY STUDY',
+    frame.story ? 'PERIOD END' : frame.current ? frame.current.time.slice(11) + ' LOCAL' : 'DAILY STUDY',
     858,
     192,
     270,
@@ -182,8 +254,16 @@ export function makePrint(frame, { dark = false, metric = true } = {}) {
     terra,
     true,
   )
-  const art = still(frame, { width: 816, height: 658, ratio, dark })
-  c.drawImage(art, 42, 219, 816, 658)
+  const story = frame.story && plate(frame.story, metric)
+  const height = story ? 462 : 658
+  const art = still(frame, { width: 816, height, ratio, dark })
+  c.drawImage(art, 42, 219, 816, height)
+  if (story) {
+    c.save()
+    c.translate(42, 693)
+    story.paint(c, 0, false)
+    c.restore()
+  }
   art.width = 0
   measurements(frame, metric).forEach(([name, value], i) => {
     type(name.toUpperCase(), 42 + i * 209, 918, 189, 15, mono, soft)
@@ -196,6 +276,7 @@ export function makePrint(frame, { dark = false, metric = true } = {}) {
       : 'Light at local noon'
     : 'Symbolic light'
   const notes = [
+    frame.story && 'Comparison · ' + frame.story.source + '. Readings below the chart are for the end date.',
     'Illustration · ' + light + ' · Vegetation, snow and shading estimated.',
     frame.gaps.length ? 'Missing ' + frame.gaps.join(', ') + '.' : '',
     frame.air
@@ -237,6 +318,7 @@ export function makePrint(frame, { dark = false, metric = true } = {}) {
     [
       frame.place.name,
       editionDate(frame),
+      ...(story ? [story.label] : []),
       ...measurements(frame, metric).map((x) => x.join(' ')),
       notes,
       sources,
