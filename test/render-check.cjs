@@ -52,7 +52,8 @@ module.exports = async function renderCheck(dark) {
   const original = clock()
   const saved = pixels([still(frame, { dark, width, height, ...layout })])
   const print = await window.savedPrint
-  const crop = pixels([print], 1632, 1316, 84, 438)
+  // Below the lettered sky, the landscape must match the standalone painter pixel for pixel.
+  const crop = pixels([print], 1632, 1060, 84, 694)
   const art = pixels([still(frame, { dark, width: 816, height: 658, ratio: 2 })])
   print.close()
   function mount() {
@@ -66,7 +67,7 @@ module.exports = async function renderCheck(dark) {
     b = mount()
   const checks = {
     clock: difference(original, saved),
-    print: difference(crop, art),
+    print: difference(crop, art.subarray(1632 * 256 * 4)),
     mounted: difference(saved, a.shot()),
   }
   try {

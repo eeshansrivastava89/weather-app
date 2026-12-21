@@ -66,7 +66,29 @@ function windows(days, dates, [kind, unit, read], config) {
     width = 2 * half
   const floor = config.contrast[kind]
   const rows = []
-  const values = days.map((d) => (d ? read(d) : null))
+  const snow = kind === 'snow' || kind === 'ridge'
+  let inherited = false
+  const values = days.map((d) => {
+    if (!d) return null
+    // POWER's regional temperature can turn valley rain into snow. The
+    // precipitation total is still usable. Keep independent signals intact.
+    if (
+      (snow || kind === 'temperature') &&
+      d.source === 'NASA POWER' &&
+      d.temperatureSource !== 'Open-Meteo archive'
+    ) {
+      inherited = snow
+      return null
+    }
+    // A pack carries earlier estimates forward. Wait for the model to
+    // clear before using subsequent cover, even across a feed boundary.
+    if (inherited) {
+      const clear = kind === 'snow' ? d.snow === 0 : d.mountainSnow?.trace === null
+      if (!clear) return null
+      inherited = false
+    }
+    return read(d)
+  })
   const totals = new Map()
   let streak = 0,
     previous
@@ -659,6 +681,7 @@ export function discover(days, overrides = {}, rise = 0) {
 }
 
 export function discoverScene(scene, overrides = scene.eventSettings ?? {}) {
+  if (scene.storiesPending) return { events: [], settings: settings(overrides), report: {} }
   const { terrain, rises } = scene.geometry ?? {}
   return analyze(scene.days, overrides, terrain?.length && rises?.length ? visibleRise(terrain, rises) : 0)
 }

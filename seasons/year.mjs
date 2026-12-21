@@ -310,6 +310,7 @@ export function seasons(days, lat, data) {
 export function composeYear(record) {
   const data = refineHistory(record)
   const scene = sceneOf(data, seasons(data.days, data.place.latitude, data))
+  if (record.pending || record.checkingHistory) scene.storiesPending = true
   const result = discoverScene(scene, record.eventSettings)
   scene.events = result.events
   scene.eventSettings = result.settings

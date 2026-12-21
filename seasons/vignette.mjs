@@ -18,7 +18,7 @@ const inks = {
 }
 
 export function palette(event) {
-  if (event.kind === 'temperature' && event.after < event.before)
+  if (event.kind === 'temperature' && (event.after < event.before || event.after <= 0))
     return ['#14263d', '#2f79a9', '#b1f0e9', '#111e36']
   return inks[event.kind]
 }
@@ -88,7 +88,9 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
   const rising = after > before
   const t = seconds
   const sway = sin(t * 1.4)
-  const blend = (x) => clamp((x - 125) / 150)
+  // The second period comes into view with the plot. Leave the first
+  // period visible at left, including on stills and reduced-motion hosts.
+  const blend = (x) => clamp((x - 125) / 150) * reveal
   const local = (x) => before + (after - before) * blend(x)
   function gradient(y, h, ...colors) {
     const g = c.createLinearGradient(0, y, 0, h)
@@ -165,10 +167,21 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
         c.globalAlpha = 1
       }
     }
-    for (let i = 0; i < 80; i++) {
-      const x = 400 * noise(i) + 5 * sin(t + i)
-      if (local(x) > noise(i + 55))
-        disc(x, (noise(i + 44) * 118 + t * (9 + 13 * noise(i))) % 118, 1.8, '#ffffffce')
+    // At town level the same index dusts roofs and trees. Ridge stories
+    // use days of cover on the peaks instead.
+    for (let i = 0; i < 8; i++) {
+      const x = 48 + i * 44 + noise(i + 4) * 10
+      const y = 117 - (20 + 16 * noise(i + 2)) * reveal
+      const h = 14 * reveal
+      c.fillStyle = i % 2 ? '#22344e' : '#344969'
+      c.fillRect(x - 17, y, 34, 120 - y)
+      shape(base, x - 21, y, x - 9, y - h, x + 8, y - h, x + 21, y)
+      const cap = h * clamp(local(x))
+      shape('#eff7ff', x - 9, y - h, x + 8, y - h, x + 8 + cap, y - h + cap, x - 9 - cap, y - h + cap)
+      for (let j = 0; j < 3; j++) {
+        c.fillStyle = noise(3 * i + j) > 0.35 ? '#ffd398' : base
+        c.fillRect(x - 12 + j * 10, y + 5, 5, 7 * reveal)
+      }
     }
   } else if (kind === 'ridge') {
     const cover = (x) => clamp(local(x) / (values.length / 2))
@@ -261,16 +274,6 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       const h = 5 + noise(i) * 19
       shape(base, x - 5, y + 5, x, y - h, x + 5, y + 5)
     }
-    for (let i = 0; i < 76; i++) {
-      const x = 400 * noise(i) + 3 * sin(t + i)
-      if (cover(x) > noise(i + 86))
-        disc(
-          x,
-          (noise(i + 44) * 118 + t * (8 + 12 * noise(i))) % 118,
-          0.8 + noise(i + 62) * 1.35,
-          '#fffef5d9',
-        )
-    }
   } else if (kind === 'precip') {
     sun(rising ? 83 : 317, 75 + lift * 22, 20)
     hills(92, '#326177', 3)
@@ -305,9 +308,10 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       c.globalAlpha = 1
     }
   } else if (kind === 'daylight') {
-    const length = clamp(after / 24)
+    const hoursNow = before + (after - before) * reveal
+    const length = clamp(hoursNow / 24)
     for (let i = 1; i < 60; i++) disc(noise(i) * 400, noise(100 + i) * 62, noise(23 + i) * 1.4, '#fff6d2c0')
-    for (const [i, hours] of [before, after].entries()) {
+    for (const [i, hours] of [before, hoursNow].entries()) {
       const a = (Math.PI * hours) / 48
       c.beginPath()
       c.ellipse(200, 98, 168, 81 - i * 11, 0, 1.5 * Math.PI - a, 1.5 * Math.PI + a)
@@ -359,7 +363,7 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       for (let i = 0; i < 16; i++) {
         const x = i * 28 + j * 13
         const sample = Math.round(clamp((x - 44) / 312) * (values.length - 1))
-        const vigor = clamp(values[sample])
+        const vigor = clamp(before + (values[sample] - before) * reveal)
         const size = (0.42 + vigor * 0.55) * (0.64 + 0.5 * noise(i + j * 23)) * (1 - 0.44 * lift)
         c.save()
         c.translate(x, 121 + j * 17)
@@ -384,12 +388,13 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
   } else {
     // Contours follow the actual daily means. The disc sits over the
     // warmest sample, even in a cooling story.
+    const warm = rising && after > 0
     const x = 44 + ((values.indexOf(Math.max(...values)) + 0.5) * 312) / values.length
     for (let i = 0; i < 48; i++) {
       const a = (i * tau) / 48
       line(x + 34 * cos(a), 55 + 34 * sin(a), x + 140 * cos(a), 55 + 140 * sin(a), '#fff0ba33', 2)
     }
-    sun(x, 55 + lift * 35 + 2 * sway, 32, rising ? '#fff4a7' : '#ebffff')
+    sun(x, 55 + lift * 35 + 2 * sway, 32, warm ? '#fff4a7' : '#ebffff')
     for (let j = 0; j < 8; j++) {
       c.beginPath()
       c.moveTo(-18, 140)
@@ -401,9 +406,9 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       }
       c.lineTo(420, 82 + j * 6)
       c.lineTo(420, 140)
-      c.fillStyle = rising ? '#51173566' : '#14274366'
+      c.fillStyle = warm ? '#51173566' : '#14274366'
       c.fill()
-      c.strokeStyle = rising ? '#ffc58aaa' : '#c8f7ffbb'
+      c.strokeStyle = warm ? '#ffc58aaa' : '#c8f7ffbb'
       c.lineWidth = 1.8
       c.stroke()
     }

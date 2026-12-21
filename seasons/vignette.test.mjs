@@ -57,8 +57,8 @@ test('method accents use only the detector evidence and keep comparison labels d
       end,
     )
   }
-  assert.equal(heading({ tier: 'comparison', kind: 'snow' }), 'Local comparison')
-  assert.equal(heading({ method: 'lag', kind: 'snow' }), 'Above freezing')
+  assert.equal(heading({ tier: 'comparison', kind: 'snow' }), 'Comparison · 0–1')
+  assert.equal(heading({ method: 'lag', kind: 'snow' }), 'Avg. index · 0–1')
   assert.notDeepEqual(
     palette({ kind: 'temperature', before: 4, after: 17 }),
     palette({ kind: 'temperature', before: 17, after: 4 }),

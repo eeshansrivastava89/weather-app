@@ -20,7 +20,9 @@ The report shows selected dates, sources, ranks, scores and rejection counts. Th
 
 With the default settings, the date ends a 28-day comparison. Blue covers the first 14 days and orange covers the following 14. The change may have started earlier than the marker. Precipitation uses totals and ridge cover counts days. Other signals use averages. Snow is a modeled index. Greenness is a seasonal profile from 2025 MODIS imagery. Noon visibility uses one station or one model throughout a comparison, excluding reports at a station reporting limit.
 
-The detector skips the final seven days, including any current reading. A missing date, invalid reading or change of source breaks the affected series. Temperature also respects a switch in the underlying daily feed. Independent signals such as calculated daylight can still be used. A marker can move when an archive fills in. The clock holds its data while a comparison is open.
+The detector skips the final seven days, including any current reading. A missing date, invalid reading or change of source breaks the affected series. Temperature also respects a switch in the underlying daily feed. Independent signals such as calculated daylight can still be used. The initial clock and landscape can use provisional readings. While history is pending, the scene has `storiesPending: true` and an empty event list. Replay remains available and takes upcoming stops once the archive settles. Dragging and an open comparison hold their data until released.
+
+Days with NASA POWER temperatures still appear on the dial if the refinement fails. They break temperature and snow comparison windows. If a modeled snowpack carries over from such a day, the detector waits for the town index to reach zero or the ridge model to clear its trace before comparing cover again. Recent Open-Meteo temperatures, precipitation, daylight, greenness and visibility can qualify independently. The initial 30-day warm-up can use older gridded weather. Town and ridge estimates do not measure snow depth.
 
 ## Strict events
 
@@ -67,6 +69,18 @@ console.log(trial.events, trial.report)
 
 [Year composition](../seasons/year.mjs) stores `scene.eventSettings` and `scene.events`. Each marker includes its tier, dates, values, units, source, aggregation, both periods, evidence, reference counts and scores. Supporting outer periods retain dates and readings. An explicit override starts from the current defaults. Only the geometry in the scene is needed to find visible relief. For daily series without geometry, use `discover(days, overrides)`. Both work offline.
 
+## Writing the story
+
+The [story formatter](../seasons/story.mjs) turns a selected event into one headline and one detail. It uses the same dates, evidence tier, measurement and signed change on the dial, standalone landscape and postcards. All the wording comes from local rules. There are no extra data requests. The clock does not infer a typical season from one year.
+
+- **Temperature.** Name a month only if the full later period fits in it. A warm mean (20°C by default) or at least half the highs reaching the warm threshold can support “heats up”. Cooling below freezing and warming while still below freezing have separate language. Rapid moves keep the detector’s dates.
+- **Everyday thresholds.** Count matching daily highs and lows only when the whole window has plausible extremes, dates, means and consistent sources. Prefer a change in days dipping below freezing, then highs reaching 35°C or 26⅔°C. Round each high threshold to a whole degree in the selected units before counting unrounded readings. For example, 80°F and 27°C are slightly different cutoffs, so their counts can differ. Require a change of at least a quarter of the period in the direction of the mean. Otherwise use a dated daily mean from the later period.
+- **Precipitation.** A wet day reaches the detector’s threshold (default 1 mm, including melted snow). “Wet every day” requires every day in the later period to qualify. A single dominant day or burst gets its own share of the total.
+- **Snow.** “A thaw in town” requires the detector’s above-freezing crossing and subsequent decline in modeled cover. A ridge story counts modeled days with cover at the indicated height above town. Neither establishes when winter ended.
+- **Light, greenery and visibility.** Day and night comparisons use local daylight hours. Polar night and midnight sun require the full later period at zero or 24 hours. Greenery refers to the 2025 satellite profile. Noon visibility can describe a clearer view but cannot identify a cause.
+
+Tune the temperature language in the `narrative` section of [event-settings.mjs](../seasons/event-settings.mjs). This changes no rankings or marker dates. A saved year carries its rules. A single exported frame includes the matching temperature extremes only when needed. If they are missing, the formatter uses the evidence already in the event.
+
 ## Drawing the story
 
 The [painter](../seasons/vignette.mjs) reads one saved event, elapsed seconds and a reveal fraction. The illustration is symbolic. The landscape behind the clock still renders the selected date. An illustrated sun, snowflake or skyline cannot establish conditions at a particular hour, snowfall or the cause of low visibility.
@@ -76,18 +90,18 @@ The [painter](../seasons/vignette.mjs) reads one saved event, elapsed seconds an
 | Temperature | Warm or cool contours follow the daily means. The disc sits above the warmest sample. | Daily means |
 | Precipitation | Streak density and ripples follow the square root of each day’s total relative to the maximum. | Daily amounts on a linear scale from zero |
 | Ridge snow | Snow caps follow the fraction of days with modeled cover in each period. | Presence or absence by day |
-| Ground snow | Model cover changes the snow on a grove of trees. | Local index from zero to one |
+| Town snow | Model cover changes the snow on roofs and trees. | Local index from zero to one |
 | Daylight | The two arc lengths scale with mean daylight. | Calculated daily hours |
 | Greenness | The seasonal index shapes the fronds. | 2025 seasonal NDVI profile |
 | Visibility | Lower visibility increases the opacity of the mist. | Noon distances |
 
-The line charts for temperature, daylight, greenness and visibility span the local minimum and maximum. Blue and orange identify the two periods. A pale band marks the precise subperiod used by a burst, peak, run, anomaly, rapid move or thaw test. The animation reveals the trace without changing readings. Reduced motion draws the completed frame immediately. The gallery and print use the same evidence and [caption logic](../seasons/story.mjs). Printed daily readings refer to the end date.
+The line charts for temperature, daylight, greenness and visibility span the local minimum and maximum. Blue and orange identify the two periods. A pale band marks the precise subperiod used by a burst, peak, run, anomaly, rapid move or thaw test. The animation reveals the trace without changing readings. Reduced motion draws the completed frame immediately. The postcard and standalone landscape use the same evidence and [caption logic](../seasons/story.mjs). Printed daily readings refer to the end date.
 
 ## Local checks
 
 Run `node tools/check-events.mjs` to recompute and audit the ten bundled histories. Append paths to saved year JSON files to check those too. The script separately runs deterministic synthetic stress tests. The fixtures are never displayed as weather.
 
-On December 21, 2026, one of the ten 338-day starter histories reached three markers with strict events alone. All ten reached three with the default target. Selection yielded 14 strict events and 16 local comparisons. Weather priority can displace a seasonal event. Seattle and Bellevue share a weather grid, and these packs informed tuning. They are not an independent validation sample.
+With the December 21, 2026 starter histories alone, four of ten yield three markers, five yield two and one yields one. These 338-day files lack refined temperatures and recent weather. The clock waits for its full load before selecting markers. Weather priority can displace a seasonal event. Seattle and Bellevue share a weather grid, and these packs informed tuning. They are not an independent validation sample.
 
 The following counts cover strict events only.
 

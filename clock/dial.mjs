@@ -46,7 +46,7 @@ export function hit(x, y, geo) {
   if (index <= last) return index
   return index - last < 365 - index ? last : 0
 }
-export function dial(canvas) {
+export function dial(canvas, { miniature = false } = {}) {
   const c = canvas.getContext('2d')
   const base = document.createElement('canvas')
   let ctx = c,
@@ -95,9 +95,9 @@ export function dial(canvas) {
       ? ['#f1e5ce', '#201d18', '#c7bdaf', '#ed9676', '#80bfd2', '#f7ebd92f']
       : ['#2b241e', '#f9f3e6', '#615448', '#a63c22', '#316578', '#3e403631']
     const [ink, paper, soft, rust, blue, rule] = theme
-    const w = canvas.clientWidth
+    const w = miniature ? 310 : canvas.clientWidth
     small = w < 450
-    const res = Math.ceil(w * Math.min(3, Math.max(2, devicePixelRatio)))
+    const res = miniature ? 620 : Math.ceil(w * Math.min(3, Math.max(2, devicePixelRatio)))
     canvas.width = canvas.height = base.width = base.height = res
     ctx = base.getContext('2d')
     ctx.scale(res / 620, res / 620)
@@ -138,8 +138,8 @@ export function dial(canvas) {
         text(month[+d.date.slice(5, 7) - 1], [0, 0], small ? 18 : 14, ink)
         ctx.restore()
       }
-      if (d.rain) line(d.rainFrom, d.rainTo, blue, 1.3)
-      line(d.from, d.to, tint(d.t), 2.12)
+      if (d.rain) line(d.rainFrom, d.rainTo, blue, miniature ? 3 : 1.3)
+      line(d.from, d.to, tint(d.t), miniature ? 3.8 : 2.12)
     }
     path(
       rows.map((d) => d.line),
@@ -242,7 +242,11 @@ export function dial(canvas) {
       c.restore()
     }
     const tip = 54 + 210 * reach
-    line(polar(a, 54), polar(a, tip + 6 * reach), rust, 2.6)
+    if (miniature) {
+      line(polar(a, 0), polar(a, tip), paper, 18)
+      line(polar(a, 0), polar(a, tip), rust, 11)
+      circle([center, center], 19, rust, paper, 5)
+    } else line(polar(a, 54), polar(a, tip + 6 * reach), rust, 2.6)
     const radius = geo.radius(d.t)
     if (tip >= radius) circle(polar(a, radius), 6.8, rust, paper, 2.3)
     const handle = polar(a, tip)

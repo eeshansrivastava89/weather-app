@@ -263,3 +263,48 @@ test('invalid configurations fail before ranking', () => {
     assert.throws(() => discover([], config))
   }
 })
+
+test('provisional history cannot make a marker in the dial, a saved scene or replay', () => {
+  const days = history((i) => ({ reading: { rain: i < 150 ? 0 : 12 } }))
+  const scene = { days, storiesPending: true }
+  const pending = discoverScene(scene)
+  assert.deepEqual(pending.events, [])
+  assert.deepEqual(discoverScene(JSON.parse(JSON.stringify(scene))).events, [])
+  assert.deepEqual(discoverScene({ days }).events.map((e) => e.kind), ['precip'])
+})
+
+test('coarse temperatures cannot create a thaw, a ridge melt or a heat story', () => {
+  const days = history((i) => ({
+    source: 'NASA POWER',
+    temperatureSource: 'NASA POWER',
+    snow: i < 65 ? 1 : 0,
+    mountainSnow: { cover: i < 140 ? 350 : null, trace: i < 140 ? 200 : null },
+    reading: { t: i < 210 ? -3 : 15, rain: i < 285 ? 0 : 6 },
+  }))
+  const kinds = () => discover(days, {}, 950).map((e) => e.kind)
+  assert.deepEqual(kinds(), ['precip'])
+  for (const row of days) row.temperatureSource = 'Open-Meteo archive'
+  // Independent controls let us check both models without relying on their relative rank.
+  assert.ok(kinds().includes('snow'))
+  assert.ok(kinds().includes('temperature'))
+  const ridge = { enabled: { snow: false, temperature: false } }
+  assert.ok(discover(days, ridge, 950).some((e) => e.kind === 'ridge'))
+  // A single unsupported day before the comparison still feeds both accumulated packs.
+  delete days[2].temperatureSource
+  assert.deepEqual(kinds(), ['temperature', 'precip'])
+  assert.ok(!discover(days, ridge, 950).some((e) => e.kind === 'ridge'))
+  // A later fresh pack remains eligible after a bare interval.
+  for (const d of days.slice(255)) d.snow = 1
+  assert.ok(discover(days, { enabled: { precip: false, temperature: false } }, 950)
+    .some((e) => e.kind === 'snow' && e.after > e.before))
+})
+
+test('a partial archive preserves independent comparisons and verified recent temperatures', () => {
+  const days = history((i) => ({
+    source: i < 230 ? 'NASA POWER' : 'Open-Meteo',
+    reading: { t: i < 80 ? -5 : i < 295 ? 10 : 21, rain: i < 165 ? 0 : 10 },
+  }))
+  const events = discover(days)
+  assert.deepEqual(events.map((e) => e.kind), ['precip', 'temperature'])
+  assert.equal(events.at(-1).source, 'Open-Meteo')
+})

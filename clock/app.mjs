@@ -8,12 +8,12 @@ import { condition, intervalMs, intervalStart } from './feed.mjs'
 import { climate, composeYear, places, examples } from '../seasons/year.mjs'
 import { visibleRise, ridgeTemperature } from '../seasons/snow.mjs'
 import { frameAt } from '../seasons/scene.mjs'
-import { openGallery, saveScene } from './gallery.mjs'
+import { openGallery, saveScene, postcardHash, readPostcard, thumbnail } from './gallery.mjs'
 import { identity } from '../seasons/identity.mjs'
 import { landscape } from '../seasons/print.mjs'
 import { replay, hold } from './replay.mjs'
 import { symbol } from './stories.mjs'
-import { comparison as compareWeeks, storyText } from '../seasons/story.mjs'
+import { storyContext, storyText } from '../seasons/story.mjs'
 import { drawStory, palette, series } from '../seasons/vignette.mjs'
 import { dial, geometry, hit, markerPosition, fmtDate } from './dial.mjs'
 const airEnabled = !!document.querySelector('meta[name="air-api"]')
@@ -87,17 +87,91 @@ $('#place').onclick = () => {
   openPicker(data?.place)
 }
 const gallery = $('#gallery')
-$('#showArt').onclick = () => {
-  if (!data) return
-  play(false)
-  openGallery(
-    gallery,
-    frameAt(year, data.days[index].date, { story: !!highlight }),
-    { dark, metric },
-    reduced,
-    metrics,
+// The landscape comparison is link-only. The main clock stays portrait.
+const args = new URLSearchParams(location.search)
+let wide = args.get('postcard') === 'landscape'
+let requestedCard
+function resetCard(message = '') {
+  requestedCard = null
+  $('#cardTools').hidden = true
+  $('#shareCard').onclick = $('#artAction').onclick = null
+  const canvas = $('#sheet canvas')
+  if (canvas) canvas.width = 0
+  label($('#sheet'), message)
+}
+function finishCard() {
+  if (
+    !requestedCard ||
+    !data ||
+    data.pending ||
+    year.storiesPending ||
+    locationKey(data.place) !== locationKey(requestedCard.place)
   )
-  metrics?.action('landscape_opened')
+    return
+  const card = requestedCard
+  requestedCard = null
+  const day = year.days.findIndex((d) => d.date === card.date)
+  if (day < 0) {
+    resetCard(
+      'Weather for ' + fullDate(card.date) + ' is unavailable. Return to the clock to pick another day.',
+    )
+    return
+  }
+  const story = year.events.find((e) => e.date === card.date && e.kind === card.story)
+  index = day
+  highlight = story
+  showDay()
+  const hash = postcardHash(data.place, card.date, { ...card, story })
+  history.replaceState(history.state, '', location.pathname + hash)
+  openGallery(gallery, frameAt(year, card.date, { story: !!story }), card, metrics, geo)
+}
+function followCard() {
+  resetCard()
+  if (!location.hash.startsWith('#postcard=')) {
+    gallery.close()
+    return
+  }
+  play(false)
+  interrupt()
+  if (!gallery.open) gallery.showModal()
+  requestedCard = readPostcard(location.hash, choices)
+  if (!requestedCard)
+    return resetCard('This postcard link is incomplete. Return to the clock to choose a city.')
+  wide = requestedCard.wide
+  const { place, date } = requestedCard
+  label($('#sheet'), 'Drawing ' + escapeName(place.place) + ' · ' + fullDate(date) + '…')
+  if (data && locationKey(data.place) === locationKey(place) && !destination) finishCard()
+  else load(place)
+}
+function closeCard(event) {
+  event.preventDefault()
+  if (history.state?.fromClock) history.back()
+  else {
+    history.replaceState(null, '', location.pathname + (wide ? '?postcard=landscape' : ''))
+    resetCard()
+    gallery.close()
+    $('#showArt').focus({ preventScroll: true })
+  }
+}
+addEventListener('popstate', followCard)
+gallery.oncancel = closeCard
+$('#artBack').onclick = closeCard
+$('#showArt').onclick = () => {
+  if (!data || data.pending || destination) return
+  play(false)
+  const frame = frameAt(year, data.days[index].date, { story: !!highlight })
+  const style = { dark, metric, wide }
+  history.pushState(
+    { fromClock: true },
+    '',
+    location.pathname + postcardHash(data.place, frame.date, { ...style, story: frame.story }),
+  )
+  openGallery(gallery, frame, style, metrics, geo)
+}
+$('#clockHome').onclick = (event) => {
+  event.preventDefault()
+  if (data) seek(data.days.length - 1)
+  window.scrollTo(0, 0)
 }
 $('#saveScene').onclick = () => {
   saveScene(year, data.days[index].date)
@@ -117,7 +191,6 @@ function scheduleRefresh(time) {
   clearTimeout(refreshTimer)
   refreshTimer = setTimeout(refresh, Math.max(0, Math.min(2147483647, time - Date.now())))
 }
-const args = new URLSearchParams(location.search)
 const zip = args.get('zip')
 const linked = choices.find((p) => p.key === (args.get('city') ?? args.get('seasons')))
 const returning = lastPlace()
@@ -181,9 +254,10 @@ function openingFrame(t) {
   viz.draw({ geo, index, reveal: opening.reveal })
 }
 async function load(place, refresh = false, source = 'initial') {
+  const fromCard = !!requestedCard
   stopFlight()
   if (opening) endOpening()
-  debut = !refresh && !reduced.matches && !document.hidden
+  debut = !fromCard && !refresh && !reduced.matches && !document.hidden
   destination = null
   $('#story').classList.remove('in-transit')
   if (!refresh) metrics?.begin(source)
@@ -214,6 +288,7 @@ async function load(place, refresh = false, source = 'initial') {
     if (preset) place = { ...place, key: preset.key }
     const switching = data && locationKey(data.place) !== key
     if (switching) {
+      $('#showArt').disabled = true
       highlight = null
       destination = escapeName(place.place)
       $('#story').classList.add('in-transit')
@@ -229,18 +304,21 @@ async function load(place, refresh = false, source = 'initial') {
         if (destination) showDay(false)
       })
     const cached = yearCache.get(key)
-    // Load independently. An arrival during playback must not rewind the dial.
-    let air = null,
-      presented = false
+    // Undefined means in flight. Null means the request settled without an archive.
+    let air
+    let presented = false
     void airFor(place, signal, cached?.air).then((series) => {
-      if (signal.aborted || !series) return
+      if (signal.aborted) return
       air = series
       const saved = yearCache.get(key)
-      if (saved) saved.air = air
+      if (saved && air) saved.air = air
       if (!presented || !data || locationKey(data.place) !== key) return
-      if (!opening && !playing && !drag && !reduced.matches && !document.hidden) dissolve($('#scene'), 260)
-      data.pendingAir = air
-      if (!playing && !drag && !highlight) showDay()
+      if (!air && !data.checkingHistory) return
+      if (air && !opening && !playing && !drag && !reduced.matches && !document.hidden)
+        dissolve($('#scene'), 260)
+      data.pendingAir = { series }
+      if (!drag && !highlight && (!playing || year.storiesPending)) showDay()
+      finishCard()
     })
     function selection() {
       if (!data || (data.preview ? data.automatic : index === data.days.length - 1)) return null
@@ -266,15 +344,16 @@ async function load(place, refresh = false, source = 'initial') {
       if (switching && !presented && !reduced.matches && !document.hidden) dissolve($('#scene'), 360)
       destination = null
       $('#story').classList.remove('in-transit')
-      result.air = air
       if (!presented) beginOpening(result.days)
-      present(result, place, selected)
-      if (!presented && !refresh && (source !== 'initial' || linked || zip))
+      const checkingHistory = air === undefined && result.days.some((d) => d.source === 'NASA POWER')
+      present({ ...result, air, checkingHistory }, place, selected)
+      if (!fromCard && !presented && !refresh && (source !== 'initial' || linked || zip))
         remember(place, source !== 'initial')
       if (
         !presented &&
         !refresh &&
         source === 'initial' &&
+        !fromCard &&
         !zip &&
         !linked &&
         returning &&
@@ -283,6 +362,7 @@ async function load(place, refresh = false, source = 'initial') {
         metrics?.action('place_resumed')
       metrics?.rendered(key, result.days.length, result.complete, result.pending)
       presented = true
+      finishCard()
     }
     function archive({ older, view }) {
       if (place.key !== 'interlaken' || !debut || signal.aborted || data || !older?.length) return
@@ -318,7 +398,8 @@ async function load(place, refresh = false, source = 'initial') {
     if (refresh || !isFresh(cached) || !cached.complete || !cached.full) {
       result = await climate(place, signal, cached, preview, archive)
       signal.throwIfAborted()
-      yearCache.set(key, result)
+      // The archive can finish before the map. Keep it for warm switches too.
+      yearCache.set(key, { ...result, air })
       if (yearCache.size > 6) yearCache.delete(yearCache.keys().next().value)
     }
     buffered = null
@@ -327,6 +408,7 @@ async function load(place, refresh = false, source = 'initial') {
     display(result)
   } catch (error) {
     if (signal.aborted) return
+    if (requestedCard) resetCard('Could not load this postcard. Return to the clock to try again.')
     controller.abort()
     destination = null
     stopFlight()
@@ -338,6 +420,9 @@ async function load(place, refresh = false, source = 'initial') {
     if (error.retry) retryPlace = place
     if (data) {
       if (data.preview) data.failed = true
+      // A failed switch may leave the previous city on screen after its
+      // archive request was aborted. Settle it with the available evidence.
+      if (data.checkingHistory && !data.pendingAir) data.pendingAir = { series: null }
       data.stale = !isFresh(data)
       showDay()
     }
@@ -365,6 +450,7 @@ async function load(place, refresh = false, source = 'initial') {
     $('#retry').onclick = () => load(place, true)
   } finally {
     if (controller === task) {
+      $('#showArt').disabled = !data || !!data.pending
       loading = false
       $('#story').removeAttribute('aria-busy')
     }
@@ -397,17 +483,22 @@ function rebuildYear() {
   const elevation = Number.isFinite(year.modelElevation)
     ? ' at a model elevation of ' + year.modelElevation + ' m'
     : ''
-  label(
-    $('#refinement'),
-    count
-      ? 'Open-Meteo’s forecast archive supplies temperatures for ' +
+  const notes = []
+  if (year.storiesPending) notes.push('Checking the weather history before selecting stories.')
+  else {
+    if (count)
+      notes.push(
+        'Open-Meteo’s forecast archive supplies temperatures for ' +
           count +
           ' older ' +
           (count === 1 ? 'day' : 'days') +
           elevation +
-          '. NASA POWER still supplies their daily precipitation.'
-      : '',
-  )
+          '. NASA POWER still supplies their daily precipitation.',
+      )
+    if (year.days.some((d) => d.temperatureSource === 'NASA POWER'))
+      notes.push('Temperature and snow stories skip days with only NASA POWER temperatures.')
+  }
+  label($('#refinement'), notes.join(' '))
 }
 
 function present(fresh, place, selected) {
@@ -505,7 +596,8 @@ function present(fresh, place, selected) {
 }
 function historyURL(place) {
   const query = place.zip ? '?zip=' + place.zip : place.key ? '?city=' + place.key : ''
-  if (location.search && location.search !== query) history.replaceState(null, '', location.pathname)
+  if (!gallery.open && location.search && location.search !== query)
+    history.replaceState(null, '', location.pathname + (wide ? '?postcard=landscape' : ''))
 }
 function refresh() {
   if (document.hidden) return
@@ -574,7 +666,8 @@ function markStops() {
       pin.style.setProperty('--x', x)
       pin.style.setProperty('--y', y)
       pin.innerHTML = symbol(stop.kind)
-      pin.title = dayName(row.date) + ' · ' + compareWeeks(stop, metric).title
+      const words = storyText(stop, metric, storyContext(stop, year))
+      pin.title = dayName(row.date) + ' · ' + words.headline + ' · ' + words.title
       pin.ariaLabel = 'Show comparison for ' + pin.title
       pin.onclick = () => {
         if (highlight === stop) return dismissStory('marker')
@@ -629,7 +722,7 @@ function showComparison(words) {
   panel.classList.toggle('timed', !!playing && !!highlight)
   if (!highlight) return
   panel.style.setProperty('--hold', hold + 'ms')
-  const { title, delta, before, after, story, tag, periods } = words
+  const { headline, measure, before, after, tag, periods } = words
   if (previous !== active) {
     panel.dataset.kind = highlight.kind
     const [sky, , , ink] = palette(highlight)
@@ -640,10 +733,11 @@ function showComparison(words) {
   }
   paintStory()
   label($('#evidenceType'), tag)
-  label($('#measure'), title)
-  label($('#delta'), story || delta)
-  $('#delta').toggleAttribute('data-story', !!story)
-  $('#delta').toggleAttribute('data-wide', delta.length > 7)
+  label($('#measure'), measure)
+  label($('#headline'), headline)
+  // The chord under the top of the dial is narrower than the title.
+  $('#measure').toggleAttribute('data-wide', measure.length > 23)
+  $('#headline').toggleAttribute('data-wide', headline.length > 14)
   label($('#firstPeriod'), periods[0])
   label($('#firstValue'), before)
   label($('#lastPeriod'), periods[1])
@@ -651,12 +745,18 @@ function showComparison(words) {
 }
 
 function showDay(paint = true) {
-  // Hold one data version for a replay or drag, including paused comparisons.
-  if (data.pendingAir && !playing && !highlight && !drag) {
-    data.air = data.pendingAir
+  // A marker-free replay can gain upcoming stories. Never move a held comparison.
+  if (data.pendingAir && (!playing || year.storiesPending) && !highlight && !drag) {
+    data.air = data.pendingAir.series
+    data.checkingHistory = false
     data.pendingAir = null
     rebuildYear()
     viz.setup(geo, metric, dark, data.preview)
+    if (playing && geo.stops.length) {
+      index = playing.hand
+      playing.timeline = replay(year.days.length, geo.stops, index, false)
+      playing.start = performance.now()
+    }
   }
   const d = geo.rows[index],
     today = index === data.days.length - 1 && data.weather
@@ -725,7 +825,7 @@ function showDay(paint = true) {
           .join(' ')
       : '',
   )
-  const words = highlight && storyText(highlight, metric)
+  const words = highlight && storyText(highlight, metric, storyContext(highlight, year))
   const note = destination
     ? flight
       ? 'To ' +
@@ -748,7 +848,8 @@ function showDay(paint = true) {
               : 'Today only · History unavailable'
             : !data.full
               ? data.days.length + (data.pending ? ' days · Loading the year…' : ' days available')
-              : (low && airReading(air, metric)) ||
+              : (year.storiesPending && current && 'Checking past temperatures…') ||
+                (low && airReading(air, metric)) ||
                 distance ||
                 comparison ||
                 (current
@@ -772,6 +873,7 @@ function showDay(paint = true) {
   if (!paint) return
   const reveal = opening?.reveal ?? 1
   scene.paint(frameAt(year, d.date), dark, reduced.matches ? 0 : elapsed, opening?.landscape ?? 1)
+  if (!opening && !drag && !playing) thumbnail($('#thumbnail'), $('#land'), $('#air'))
   viz.draw({
     geo,
     index,
@@ -850,7 +952,10 @@ function replayFrame(t) {
     playing.lastPaint = t
     index = playing.hand
     showDay(false)
-    if (advance) scene.paint(frameAt(year, data.days[index].date), dark, reduced.matches ? 0 : elapsed)
+    if (advance) {
+      scene.paint(frameAt(year, data.days[index].date), dark, reduced.matches ? 0 : elapsed)
+      if (stop) thumbnail($('#thumbnail'), $('#land'), $('#air'))
+    }
   } else if (stop || reduced.matches) return
   viz.draw({
     geo,
@@ -929,6 +1034,7 @@ plot.onlostpointercapture = () => {
   pendingMove = null
   drag = null
   if (data?.pendingAir) showDay()
+  else thumbnail($('#thumbnail'), $('#land'), $('#air'))
 }
 function animate(t) {
   if (data && !document.hidden && !gallery.open) {
@@ -1010,6 +1116,9 @@ reduced.addEventListener('change', () => {
   play(false)
   resize()
 })
-load(/^\d{5}$/.test(zip) ? { zip } : start)
+if (location.hash.startsWith('#postcard=')) {
+  followCard()
+  if (!task) load(start)
+} else load(/^\d{5}$/.test(zip) ? { zip } : start)
 requestAnimationFrame(animate)
 if (!reduced.matches) prepareGlobe()

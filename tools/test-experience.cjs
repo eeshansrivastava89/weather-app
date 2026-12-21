@@ -75,6 +75,11 @@ async function run(engine, output) {
     await page.clock.setFixedTime(now)
     await page.addInitScript(() => {
       window.exportsRequested = []
+      // Never open a system share sheet or touch the host clipboard.
+      Object.defineProperty(navigator, 'canShare', { value: () => true })
+      Object.defineProperty(navigator, 'share', {
+        value: async ({ url }) => { window.sharedLink = url },
+      })
       // The app clicks a detached link. Observe the request without writing to Downloads.
       const url = URL.createObjectURL
       let file
@@ -200,6 +205,13 @@ async function run(engine, output) {
       await page.locator('#place').tap()
       await page.locator('#matches button').filter({ hasText: city }).first().tap()
     }
+    // A slow archive must not delay the usable clock or leak provisional markers.
+    assert.equal(await page.locator('#stops button').count(), 0)
+    assert.match(await page.locator('#insight').innerText(), /Checking past temperatures/)
+    await page.locator('#prev').tap()
+    assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '364')
+    await page.locator('#reset').tap()
+    await capture('waiting')
     // Run offline through the actual seasonal changes in the starter.
     const replayRequests = requests.length
     await page.context().setOffline(true)
@@ -209,13 +221,21 @@ async function run(engine, output) {
     const top = async () => (await page.locator('#plot').boundingBox()).y
     const initialY = await top()
     await play.tap()
+    await page.waitForFunction(() => Number(document.querySelector('#plot').getAttribute('aria-valuenow')) > 3)
+    const moving = await value()
+    assert.equal(await page.locator('#stops button').count(), 0)
+    deliverArchive()
+    await page.waitForSelector('#stops button')
+    assert.ok((await value()) >= moving)
+    assert.match(await page.locator('#refinement').textContent(), /1 older day/)
     await panel.waitFor({ state: 'visible' })
     await page.waitForTimeout(425)
-    assert.match(await page.locator('#delta').innerText(), /^(?:[+−]|Snow |Greener|Less green)/)
+    assert.match(await page.locator('#headline').innerText(), /^[A-Z].+ /)
+    assert.match(await page.locator('#measure').innerText(), / · [+−±]\d/)
     assert.ok(
       await panel.evaluate((p) => {
         const face = p.getBoundingClientRect()
-        return [...p.querySelectorAll('#delta, #measure, #evidenceType, span, b')].every((el) => {
+        return [...p.querySelectorAll('#headline, #measure, #evidenceType, span, b')].every((el) => {
           const box = el.getBoundingClientRect()
           return box.left >= face.left && box.right <= face.right && el.scrollWidth <= el.clientWidth + 1
         })
@@ -231,13 +251,12 @@ async function run(engine, output) {
     const held = await value()
     assert.ok(held > 27 && held < 365)
     assert.ok(Math.abs((await top()) - initialY) < 1, 'dial shifted during comparison')
-    deliverArchive()
     await capture('replay')
     await play.tap()
     await page.waitForTimeout(350)
     assert.equal(await value(), held)
     assert.equal(await panel.innerText(), explanation)
-    assert.equal(await page.locator('#refinement').textContent(), '')
+    assert.match(await page.locator('#refinement').textContent(), /1 older day/)
     assert.equal(await panel.locator('.timer').isVisible(), false)
     assert.equal(await play.innerText(), 'Continue')
     await play.tap()
@@ -300,6 +319,9 @@ async function run(engine, output) {
     await capture('flight')
     await ready()
     assert.equal(await cityName(), 'Mumbai')
+    await page.waitForFunction(() => document.querySelector('#refinement').textContent.includes('skip days'))
+    assert.ok((await pins.count()) > 0, 'a failed archive still allows independent comparisons')
+    assert.doesNotMatch((await pins.evaluateAll((pins) => pins.map((p) => p.title))).join(' '), /snow|temperature/i)
     assert.equal(await page.locator('.opening').count(), 1)
     assert.equal(await shownDate(), chosen)
     await page.waitForSelector('.globe', { state: 'detached' })
@@ -422,8 +444,12 @@ async function run(engine, output) {
     await page.waitForFunction(() => window.events.some((e) => e.event === 'season_compared'))
     await capture('clock')
     await page.locator('#showArt').tap()
-    assert.equal(await page.locator('#motion').textContent(), 'Play')
-    await page.locator('#artAction').tap()
+    assert.match(page.url(), /#postcard=\d{4}-\d{2}-\d{2}&city=interlaken$/)
+    const cardURL = page.url()
+    const postcardSize = () => page.locator('#sheet canvas').evaluate((c) => [c.width, c.height])
+    assert.deepEqual(await postcardSize(), [1800, 2250])
+    await page.locator('#shareCard').tap()
+    assert.equal(await page.evaluate(() => window.sharedLink), cardURL)
     const label = await page.locator('#sheet canvas').getAttribute('aria-label')
     assert.match(label, /Interlaken/)
     assert.match(label, /Missing visibility/)
@@ -431,8 +457,8 @@ async function run(engine, output) {
     await page.locator('#artAction').tap()
     await page.waitForFunction(() => window.exportsRequested.includes('png'))
     await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
     await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
+    assert.ok(!page.url().includes('postcard='))
     await page.locator('#play').tap()
     await panel.waitFor({ state: 'visible' })
     assert.deepEqual(await visited(), [])
@@ -457,9 +483,8 @@ async function run(engine, output) {
     await compare(false)
     await pins.first().tap()
     await page.locator('#showArt').tap()
-    const inset = page.locator('#painting canvas[aria-label]')
-    // Verify actual exported pixels against the dial with reduced motion.
-    // The gallery and print render the same 400×166 scene at 2× resolution.
+    assert.match(page.url(), /&story=/)
+    // The dial and postcard render the same 400×166 scene at 2× resolution.
     const compareArt = async (selector, x, y) => {
       const difference = await page.evaluate(
         ({ selector, x, y }) => {
@@ -481,14 +506,13 @@ async function run(engine, output) {
       )
       assert.ok(difference < 0.5, selector + ' story diverged by ' + difference)
     }
-    const storyLabel = await inset.getAttribute('aria-label')
-    await compareArt('#painting canvas[aria-label]', 0, 114)
-    assert.ok(storyLabel.includes(await page.locator('#measure').textContent()))
-    await page.locator('#artAction').tap()
-    assert.ok((await page.locator('#sheet canvas').getAttribute('aria-label')).includes(storyLabel))
+    const storyLabel = await page.locator('#sheet canvas').getAttribute('aria-label')
+    for (const id of ['headline', 'measure', 'evidenceType', 'insight']) {
+      const line = await page.locator('#' + id).textContent()
+      assert.ok(line && storyLabel.includes(line), 'same story on postcard: ' + line)
+    }
     await compareArt('#sheet canvas', 84, 1404)
-    await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
+    await page.locator('#artBack').tap()
     await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
     await page.locator('#dismissStory').tap()
     assert.equal(requests.length, network)
@@ -497,7 +521,9 @@ async function run(engine, output) {
     const first = await events()
     assert.equal(first.filter((e) => e.event === 'location_explored').at(-1).properties.transfer, 'other')
     const before = requests.filter((p) => p !== '/v1/air').length
+    const archives = requests.filter((p) => p === '/v1/air').length
     await choose('Interlaken')
+    assert.equal(requests.filter((p) => p === '/v1/air').length, archives, 'lost warm archive')
     await choose('Mumbai')
     assert.equal(requests.filter((p) => p !== '/v1/air').length, before, 'warm selection repeated a request')
     await page.locator('#place').tap()
@@ -528,7 +554,7 @@ async function run(engine, output) {
     assert.equal(count('story_opened'), 2)
     assert.equal(count('search_started'), 2)
     assert.equal(count('print_viewed'), 2)
-    assert.equal(count('landscape_opened'), 2)
+    assert.equal(count('landscape_opened'), 0)
     assert.deepEqual(
       log.filter((row) => row.event === 'location_explored').map((row) => row.properties.input),
       ['search', 'suggestion', 'recent', 'recent'],
@@ -560,15 +586,39 @@ async function run(engine, output) {
     for (let i = 0; i < 3; i++) await plot.press('PageUp')
     await page.locator('#showArt').tap()
     await page.locator('#artAction').tap()
-    await page.locator('#artAction').tap()
     await page.waitForFunction(() => window.exportsRequested.length === 3)
     await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
     await page.locator('#sources').tap()
     await page.locator('#saveScene').click()
     await page.keyboard.press('Escape')
     await compare(true)
     assert.equal(requests.length, denseRequests)
+
+    // Open a link as a recipient with a different last city. Redraw only
+    // the requested date, and leave the recipient's saved places intact.
+    await page.context().setOffline(false)
+    const lastPlace = () => page.evaluate(() => localStorage.getItem('weather.last-place'))
+    const previousPlace = await lastPlace()
+    await page.goto(cardURL)
+    await page.locator('#sheet canvas').waitFor()
+    assert.equal(await page.locator('#sheet canvas').getAttribute('aria-label'), label)
+    assert.equal(await lastPlace(), previousPlace)
+    assert.doesNotMatch(JSON.stringify(await events()), /Interlaken|postcard=|2026-/i)
+    await page.locator('#artBack').tap()
+    await page.waitForFunction(() => !document.querySelector('#gallery').open)
+    assert.equal(await value(), 91)
+    await page.locator('#clockHome').tap()
+    assert.equal(await value(), 365)
+    await page.goto(cardURL + '&layout=landscape')
+    await page.locator('#sheet canvas.wide').waitFor()
+    assert.deepEqual(await postcardSize(), [2700, 1800])
+    await page.locator('#shareCard').tap()
+    assert.equal(await page.evaluate(() => window.sharedLink), cardURL + '&layout=landscape')
+    await capture('landscape-postcard')
+    await page.goto(site + '/#postcard=2010-01-01&city=interlaken')
+    await page.waitForFunction(() => document.querySelector('#sheet').textContent.includes('unavailable'))
+    assert.equal(await page.locator('#sheet canvas').count(), 0)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(errors, [])
   } finally {

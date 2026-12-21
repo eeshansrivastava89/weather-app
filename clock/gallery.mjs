@@ -1,4 +1,5 @@
-import { mountLandscape, editionDate, makePrint } from '../seasons/artwork.mjs'
+import { editionDate, makePrint } from '../seasons/artwork.mjs'
+import { dial } from './dial.mjs'
 import { frameAt } from '../seasons/scene.mjs'
 
 function save(blob, name) {
@@ -25,81 +26,140 @@ export function saveScene(year, date) {
   save(new Blob([JSON.stringify(year)], { type: 'application/json' }), filename(frame) + '-year.json')
 }
 
-// Freeze the selected reading while the host continues its normal refresh cycle.
-export function openGallery(dialog, frame, style, reduced, metrics) {
+// Only the public map point and label travel with a non-preset place. Keep
+// search terms, ZIPs, session state and the weather record out of the link.
+export function postcardHash(place, date, { metric, dark, story, wide }) {
+  const params = new URLSearchParams({ postcard: date })
+  if (place.key) params.set('city', place.key)
+  else {
+    params.set('place', place.place)
+    params.set('lat', place.latitude)
+    params.set('lon', place.longitude)
+  }
+  if (wide) params.set('layout', 'landscape')
+  if (metric) params.set('unit', 'C')
+  if (dark) params.set('night', '1')
+  if (story) params.set('story', story.kind)
+  return '#' + params
+}
+
+export function readPostcard(hash, choices) {
+  if (!hash.startsWith('#postcard=') || hash.length > 3000) return null
+  const args = new URLSearchParams(hash.slice(1))
+  const date = args.get('postcard')
+  const time = Date.parse(date + 'T00:00Z')
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !Number.isFinite(time) ||
+    new Date(time).toISOString().slice(0, 10) !== date
+  )
+    return null
+  let place = choices.find((p) => p.key === args.get('city'))
+  if (!place) {
+    const name = args.get('place')?.trim()
+    const lat = args.get('lat'),
+      lon = args.get('lon')
+    const decimal = /^-?\d{1,3}(?:\.\d+)?$/
+    if (
+      !name ||
+      name.length > 256 ||
+      !name.split(',')[0].trim() ||
+      /[<>\p{Cc}\p{Bidi_Control}]/u.test(name) ||
+      !decimal.test(lat) ||
+      !decimal.test(lon) ||
+      Math.abs(Number(lat)) > 90 ||
+      Math.abs(Number(lon)) > 180
+    )
+      return null
+    place = { place: name, latitude: Number(lat), longitude: Number(lon) }
+  }
+  return {
+    date,
+    place,
+    wide: args.get('layout') === 'landscape',
+    metric: args.get('unit') === 'C',
+    dark: args.get('night') === '1',
+    story: args.get('story'),
+  }
+}
+
+export function thumbnail(canvas, land, air) {
+  if (!land.width || !land.height) return
+  const c = canvas.getContext('2d')
+  const h = Math.min(land.height, land.width / 1.5)
+  const w = h * 1.5
+  const x = (land.width - w) / 2
+  const y = Math.max(0, land.height * 0.94 - h)
+  for (const layer of [land, air]) c.drawImage(layer, x, y, w, h, 0, 0, canvas.width, canvas.height)
+}
+
+// The PNG freezes the visible reading. The link redraws it from the
+// recipient's available history, which can change after the card is sent.
+export function openGallery(dialog, frame, style, metrics, geo) {
   const find = (id) => dialog.querySelector('#' + id)
-  const view = find('painting'),
-    sheet = find('sheet'),
-    action = find('artAction')
-  const motion = find('motion'),
-    back = find('artBack')
-  const name = frame.place.name.split(',')[0]
-  find('artInfo').classList.toggle('night', style.dark || frame.night)
-  find('artTitle').textContent = name
-  find('artDate').textContent = editionDate(frame)
-  find('artStatus').textContent = ''
-  dialog.querySelector('details').open = false
-  find('artCredits').textContent = [frame.story?.source, ...frame.credits].filter(Boolean).join(' · ')
-  view.setAttribute('role', frame.story ? 'group' : 'img')
-  view.setAttribute('aria-label', frame.place.name + ', ' + editionDate(frame))
-  dialog.showModal()
-  const player = mountLandscape(view, frame, { ...style, paused: reduced.matches })
-  let paused = reduced.matches,
-    print = null
-  function pause(value) {
-    paused = value
-    player.pause(paused || !!print)
-    motion.textContent = paused ? 'Play' : 'Pause'
-  }
-  function preview(active) {
-    sheet.hidden = !active
-    view.hidden = active
-    motion.hidden = active
-    find('artInfo').hidden = active
-    back.textContent = active ? '‹ Landscape' : '‹ Clock'
-    action.textContent = active ? 'Save PNG' : 'Dated print'
-    find('artStatus').textContent = ''
-    if (active) {
-      print = makePrint(frame, style)
-      sheet.replaceChildren(print)
-      metrics?.action('print_viewed')
-    } else {
-      if (print) print.width = 0
-      print = null
-      sheet.replaceChildren()
+  const sheet = find('sheet'),
+    status = find('artStatus'),
+    input = find('cardLink')
+  const share = find('shareCard'),
+    download = find('artAction')
+  // Render from the same year as the dial. A shared link can select a
+  // different palette or unit from the recipient's own clock.
+  const clock = document.createElement('canvas')
+  const face = dial(clock, { miniature: true })
+  face.setup(geo, style.metric, style.dark)
+  face.draw({ geo, index: geo.rows.findIndex((row) => row.date === frame.date) })
+  const card = makePrint(frame, { ...style, clock })
+  clock.width = 0
+  card.classList.toggle('wide', !!style.wide)
+  const url = location.href
+  const title = frame.place.name.split(',')[0] + ' · ' + editionDate(frame)
+  const note =
+    style.story && !frame.story
+      ? 'This story is no longer available. Showing the day’s weather.'
+      : frame.current
+        ? 'Today’s weather updates. Save the image to keep this moment.'
+        : 'The link works while this date is on the clock. Save the image to keep it.'
+  status.textContent = note
+  input.hidden = true
+  find('cardTools').hidden = false
+  sheet.replaceChildren(card)
+  if (!dialog.open) dialog.showModal()
+  metrics?.action('print_viewed')
+  const payload = { title: 'Weather Clock · ' + title, text: 'Greetings from ' + title, url }
+  const native = navigator.share && (!navigator.canShare || navigator.canShare(payload))
+  share.querySelector('span').textContent = native ? 'Share link' : 'Copy link'
+  share.onclick = async () => {
+    status.textContent = note
+    input.hidden = true
+    if (native) {
+      try {
+        await navigator.share(payload)
+        return
+      } catch (error) {
+        if (error.name === 'AbortError' || !card.isConnected) return
+      }
     }
-    pause(paused)
+    try {
+      await navigator.clipboard.writeText(url)
+      if (card.isConnected) status.textContent = 'Postcard link copied.'
+    } catch {
+      if (!card.isConnected) return
+      status.textContent = 'Select and copy this link.'
+      input.hidden = false
+      input.value = url
+      input.focus()
+      input.select()
+    }
   }
-  preview(false)
-  motion.onclick = () => pause(!paused)
-  back.onclick = () => (print ? preview(false) : dialog.close())
-  action.onclick = () => {
-    if (!print) return preview(true)
-    print.toBlob((blob) => {
+  download.onclick = () => {
+    card.toBlob((blob) => {
       if (blob) {
-        save(blob, filename(frame) + '.png')
+        save(blob, filename(frame) + (style.wide ? '-landscape.png' : '.png'))
         metrics?.action('export_requested', { format: 'png' })
       } else {
         metrics?.action('experience_error', { category: 'export' })
-        find('artStatus').textContent = 'Image unavailable. Try again.'
+        if (card.isConnected) status.textContent = 'Image unavailable. Try again.'
       }
     })
-  }
-  dialog.oncancel = (e) => {
-    if (print) {
-      e.preventDefault()
-      preview(false)
-    }
-  }
-  function preference() {
-    pause(reduced.matches)
-  }
-  reduced.addEventListener('change', preference)
-  dialog.onclose = () => {
-    reduced.removeEventListener('change', preference)
-    player.destroy()
-    if (print) print.width = 0
-    sheet.replaceChildren()
-    motion.onclick = back.onclick = action.onclick = dialog.oncancel = dialog.onclose = null
   }
 }

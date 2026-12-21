@@ -35,7 +35,6 @@
     story_transferred: {},
     replay_started: {},
     methods_opened: {},
-    landscape_opened: {},
     print_viewed: {},
     export_requested: { format: ['png', 'scene'] },
     experience_error: { category: ['search', 'no_match', 'weather', 'limit', 'history', 'export'] },

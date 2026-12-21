@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { symbol } from './stories.mjs'
 import { series } from '../seasons/vignette.mjs'
-import { comparison, detail } from '../seasons/story.mjs'
+import { comparison, detail, storyText } from '../seasons/story.mjs'
 import { discover } from '../seasons/events.mjs'
 import { replay } from './replay.mjs'
 
@@ -31,7 +31,8 @@ test('replay finds separated changes and pairs two actual fortnights, with units
       [283, 'precip'],
     ],
   )
-  assert.equal(comparison(stops[0], false).story, 'Snow recedes')
+  assert.equal(comparison(stops[0], false).title, 'Town snow model')
+  assert.equal(storyText(stops[0], false).headline, 'Snow retreats')
   assert.equal(comparison(stops[0], false).delta, '−1.00')
   assert.deepEqual(comparison(stops[1], true), {
     title: 'Average temperature',
@@ -76,7 +77,7 @@ test('a stable source can highlight visibility, seasonal greenery or daylight ev
     d.green = i < 19 ? 0.1 : 0.42
   })
   assert.equal(discover(rows)[0].kind, 'green')
-  assert.equal(comparison(discover(rows)[0]).story, 'Greener')
+  assert.equal(storyText(discover(rows)[0]).headline, 'The land greens')
   rows.forEach((d, i) => {
     d.green = null
     d.length = 18 - i * 0.1
@@ -139,9 +140,9 @@ test('the story traces the selected 28 days and its caption uses the same values
     assert.doesNotMatch(symbol(stop.kind), /undefined/)
   }
   const day = (i) => 'day ' + (i + 1)
-  assert.equal(detail(snow, day, true), 'The snow index hit zero on day 15.')
-  assert.equal(detail(temp, day, false), '14 of 14 days above the prior median.')
-  assert.equal(detail(rain, day, true), 'Wet days (≥1 mm) · 0 → 14')
+  assert.equal(detail(snow, day, true), 'The snow model reached 0.00 on day 15.')
+  assert.equal(detail(temp, day, false), 'day 15 averaged 62.6°F.')
+  assert.equal(detail(rain, day, true), 'Wet days rose from 0 to 14 (≥1 mm).')
   assert.equal(replay(rows.length, [snow, temp, rain], snow.index, false).stops[0], temp)
 })
 
@@ -174,9 +175,10 @@ test('ridge days and custom periods have matching labels and artwork', () => {
   )
   const [ridge, temp, rain] = events
   assert.equal(comparison(ridge, true).delta, '−10 days')
-  assert.equal(detail(ridge, String, true), 'Modeled snow cover · 772 m above town')
+  assert.equal(comparison(ridge, true).title, 'Ridge snow model')
+  assert.equal(detail(ridge, String, true), '772 m above town · 10 → 0 days of cover')
   assert.match(detail(ridge, String, false), /2,533 ft/)
   assert.doesNotMatch(symbol(ridge.kind), /undefined|NaN/)
-  assert.match(detail(temp, String, true), /10 of 10/)
-  assert.match(detail(rain, String, true), /2 mm\) · 0 → 10/)
+  assert.equal(detail(temp, String, true), '10 averaged 17.0°C.')
+  assert.match(detail(rain, String, true), /0 to 10 \(≥2 mm\)/)
 })

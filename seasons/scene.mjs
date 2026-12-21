@@ -1,5 +1,6 @@
 // Portable scene v1. The map uses a fixed 400-unit projection independent
 // of the display. The ground plan underneath it remains in local metres.
+import { storyContext } from './story.mjs'
 import { landscapeVersion } from './ground.mjs'
 
 const rad = Math.PI / 180
@@ -143,7 +144,7 @@ export function sceneOf(data, states) {
     assumptions: {
       light:
         'Local noon for daily records, local sample time for current readings. Compressed angles and shadows.',
-      snow: 'Temperature-index estimate in 100 m bands. Previous completed day for current readings.',
+      snow: 'Town cover index (0–1) and separate modeled ridge cover in 100 m bands. Neither measures depth. Current readings use the last completed day.',
       vegetation: 'Seasonal estimate from recent weather and available 2025 MODIS data.',
       visibility: 'Nearby station or hourly model. Artistic contrast, no pollution attribution.',
     },
@@ -180,6 +181,7 @@ export function frameAt(scene, date, { story = false } = {}) {
     throw Error('Unsupported landscape version')
   const day = scene.days.find((d) => d.date === date)
   if (!day) throw RangeError('No scene for ' + date)
+  const event = story && scene.events?.find((e) => e.date === date)
   const credits = [...scene.credits]
   if (day.air?.report) credits.push(scene.airSources.station)
   if (day.air && !credits.includes(scene.airSources.model)) credits.push(scene.airSources.model)
@@ -188,7 +190,7 @@ export function frameAt(scene, date, { story = false } = {}) {
   return {
     ...scene.geometry,
     ...day,
-    ...(story ? { story: scene.events?.find(event => event.date === date) } : {}),
+    ...(event ? { story: event, storyContext: storyContext(event, scene) } : {}),
     place: scene.place,
     credits,
     gaps: [

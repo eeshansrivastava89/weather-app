@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { storyContext, storyText } from './story.mjs'
 import { frameAt, sunlight } from './scene.mjs'
 import { composeYear } from './year.mjs'
 import { colors } from './studio.mjs'
@@ -135,13 +136,57 @@ test('the clock keeps sun and moon clear of its rim at noon, sunset and across c
 
 test('a standalone frame includes evidence only for its own requested marker', () => {
   const data = record()
-  for (const [i, row] of data.samples.entries()) row.t = i < 210 ? -4 : 8
+  for (const [i, row] of data.samples.entries()) {
+    row.t = i < 210 ? -4 : 8
+    row.high = row.t + 5
+    row.low = row.t - 4
+  }
   const year = JSON.parse(JSON.stringify(composeYear(data)))
-  const event = year.events[0]
+  const event = year.events.find((e) => e.kind === 'temperature')
   assert.ok(event)
   assert.equal(frameAt(year, event.date).story, undefined)
-  assert.deepEqual(frameAt(year, event.date, { story: true }).story, event)
+  const frame = JSON.parse(JSON.stringify(frameAt(year, event.date, { story: true })))
+  assert.deepEqual(frame.story, event)
+  assert.equal(frame.storyContext.highs.length, event.dates.length)
+  assert.deepEqual(
+    storyText(frame.story, true, frame.storyContext),
+    storyText(event, true, storyContext(event, year)),
+  )
   assert.equal(frameAt(year, year.days.at(-1).date, { story: true }).story, undefined)
   delete year.events
   assert.equal(frameAt(year, event.date, { story: true }).story, undefined)
+})
+
+test('a delayed temperature archive leaves the initial clock usable in either hemisphere', () => {
+  for (const latitude of [-46, 0, 41, 68]) {
+    const data = record()
+    data.place.latitude = latitude
+    for (const [i, row] of data.samples.entries()) {
+      row.source = 'NASA POWER'
+      row.rain = i < 130 ? 0 : 5
+      row.t = i < 230 ? -4 : 10
+      row.high = row.t + 2
+    }
+    for (const waiting of [{ pending: true }, { checkingHistory: true }]) {
+      const initial = composeYear({ ...data, ...waiting })
+      assert.equal(initial.storiesPending, true)
+      assert.equal(initial.days.length, 365)
+      assert.ok(frameAt(initial, initial.days[100].date).reading)
+      assert.deepEqual(initial.events, [])
+    }
+    const fallback = composeYear(data)
+    assert.ok(fallback.events.some((e) => e.kind === 'precip'))
+    assert.ok(!fallback.events.some((e) => ['temperature', 'snow', 'ridge'].includes(e.kind)))
+    const hours = Object.fromEntries(
+      data.days.map((row, i) => [
+        row.date + 'T12:00',
+        { temperature: { low: 3, high: 19, t: i < 215 ? 8 : 17 } },
+      ]),
+    )
+    const air = { point: data.place, timezone: data.weather.timezone, through: data.days.at(-1).date, hours }
+    const refined = composeYear({ ...data, air })
+    assert.ok(refined.events.some((e) => e.kind === 'temperature'))
+    assert.ok(!refined.events.some((e) => e.kind === 'snow'))
+    assert.deepEqual(composeYear({ ...data, air: { ...air, through: '2020-01-01' } }).events, fallback.events)
+  }
 })

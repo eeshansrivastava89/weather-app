@@ -13,6 +13,13 @@ export const defaults = {
     allowOpposite: true,
     weatherFirst: true, // Fill with weather before daylight and greenness.
   },
+  // Editorial choices only. They never change which markers qualify.
+  narrative: {
+    warmMeanC: 20, // A warm mean or half the highs at warmHighC supports "heats up".
+    warmHighC: (80 - 32) / 1.8, // Round to whole degrees in the selected units before counting.
+    hotHighC: 35,
+    minChangeFraction: 0.25, // Minimum change in share of days crossing a threshold.
+  },
   enabled: {
     temperature: true,
     precip: true,
@@ -126,6 +133,8 @@ export function settings(overrides = {}) {
         throw Error('Expected fraction: ' + name)
     }
   }
+  if (config.narrative.hotHighC <= config.narrative.warmHighC)
+    throw Error('Expected hotHighC above warmHighC')
   const { selection: s, temperature: t, precip: p, snow, ranking: r } = config
   if (
     s.maximum > 4 ||
