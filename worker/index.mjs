@@ -1,3 +1,9 @@
+import { usage, recordUsage, weatherSource } from './usage.mjs'
+import { currentQuery, readCurrent, fetchCurrent } from './current.mjs'
+import { intervalStart } from '../clock/feed.mjs'
+import { recentQuery, recentHit, fetchRecent } from './recent.mjs'
+import { powerQuery, powerHit, fetchPower, PowerQueue } from './power.mjs'
+import { landscapeQuery, landscape } from './landscape.mjs'
 import { historyFields, previousFields, sourceUrl, shiftDate } from '../live.mjs?v=3'
 import { evaluationWindow, gefsRequest, readRuns, readReference } from '../verification.mjs'
 
@@ -66,7 +72,12 @@ export default {
     if (request.headers.get('Origin') !== site) return problem(403, 'Unsupported origin.')
     let query
     try {
-      query = dataset(request.url)
+      const { pathname } = new URL(request.url)
+      if (env.LANDSCAPES === '1' && pathname === '/v1/landscape') query = landscapeQuery(request.url)
+      else if (env.POWER_HISTORY === '1' && pathname === '/v1/power') query = powerQuery(request.url)
+      else if (env.RECENT_HISTORY === '1' && pathname === '/v1/recent') query = recentQuery(request.url)
+      else if (env.CURRENT_WEATHER === '1' && pathname === '/v1/current') query = currentQuery(request.url)
+      else query = dataset(request.url)
     } catch {
       return problem(400, 'Invalid weather request.')
     }
@@ -91,21 +102,53 @@ export class Dataset {
 
   async fetch(request) {
     const query = await request.json()
+    // Only an internal stub can reach this branch. All coordinate-specific
+    // POWER objects use one named coordinator for actual NASA network I/O.
+    if (new URL(request.url).pathname === '/nasa') {
+      this.nasa ??= new PowerQueue(this.ctx.storage)
+      let attempted = false
+      const work = this.nasa.run(() => {
+        attempted = true
+        return fetchPower(query, upstream)
+      })
+      this.ctx.waitUntil(work)
+      const response = await work
+      if (attempted) response.headers.set('X-Nasa-Attempt', '1')
+      return response
+    }
+    const started = Date.now()
+    const counts = usage()
+    const joined = !!this.work
+    let response
+    try {
+      response = await this.serve(query, counts)
+      return response
+    } finally {
+      if (['current', 'recent', 'power', 'landscape'].includes(query.kind))
+        recordUsage(this.env, query, counts, started, joined, response)
+    }
+  }
+
+  async serve(query, counts) {
     // A prior day can still be in flight during local midnight.
     if (this.work && this.end !== query.end) await this.work.catch(() => {})
     const joined = !!this.work
     if (!this.work) {
       this.end = query.end
-      this.work = this.load(query).finally(() => {
+      this.work = this.load(query, counts).finally(() => {
         this.work = null
       })
       this.ctx.waitUntil(this.work.catch(() => {}))
     }
     try {
       const result = await this.work
+      // A write or JOIN can span the boundary. Never send the prior slot.
+      if (query.kind === 'current' && intervalStart(Date.parse(result.fetched)) !== intervalStart())
+        return problem(503, 'Waiting for current conditions.', { 'Retry-After': '1' })
       return new Response(result.body, {
         headers: {
           ...cors,
+          'Content-Type': result.body instanceof ArrayBuffer ? 'application/gzip' : 'application/json',
           'Cache-Control': result.cached
             ? 'private, max-age=' + (query.kind === 'climate' ? 86400 : 3600)
             : 'no-store',
@@ -116,18 +159,30 @@ export class Dataset {
     } catch (e) {
       return problem(
         e.status || 502,
-        e.reason || 'Invalid or missing weather response.',
+        e.reason ||
+          (query.kind === 'landscape' ? 'Landscape unavailable.' : 'Invalid or missing weather response.'),
         e.retry ? { 'Retry-After': String(e.retry) } : {},
       )
     }
   }
 
-  async load(query) {
+  async load(query, counts = usage()) {
     const { key, end, kind } = query
     const bucket = this.env.CACHE
-    const stored = await bucket.get(key)
+    counts.r2Reads++
+    const write = (...args) => this.write(counts, ...args)
+    if (kind === 'landscape') return landscape(query, bucket, write, counts)
+    const history = kind === 'power' || kind === 'recent'
+    const snapshot = history || kind === 'current'
+    const stored = snapshot ? await bucket.get(key).catch(() => null) : await bucket.get(key)
     const meta = stored?.customMetadata
-    if (meta && meta.end === (end ?? '') && Date.now() - Date.parse(meta.fetched) < 30 * day) {
+    if (kind === 'current') {
+      const hit = await readCurrent(query, stored)
+      if (hit) return hit
+    } else if (history) {
+      if (kind === 'power' ? powerHit(query, meta) : recentHit(meta))
+        return { body: await stored.arrayBuffer(), mode: 'HIT', fetched: meta.fetched }
+    } else if (meta && meta.end === (end ?? '') && Date.now() - Date.parse(meta.fetched) < 30 * day) {
       return { body: await stored.text(), mode: 'HIT', fetched: meta.fetched, cached: true }
     }
     const cooldown = await this.ctx.storage.get('retry')
@@ -136,6 +191,19 @@ export class Dataset {
 
     let result
     try {
+      if (snapshot) {
+        const {
+          body,
+          fetched = new Date().toISOString(),
+          ...metadata
+        } = kind === 'current'
+          ? await fetchCurrent(query, weatherSource(kind, counts, upstream))
+          : kind === 'power'
+            ? await this.power(query, counts)
+            : await fetchRecent(query, weatherSource(kind, counts, upstream))
+        const cached = await write(key, body, { fetched, ...metadata })
+        return { body, mode: cached ? 'MISS' : 'BYPASS', fetched }
+      }
       result = await retrieve(query, stored)
     } catch (e) {
       if (e.retry) await this.ctx.storage.put('retry', { ...e, until: Date.now() + e.retry * 1000 })
@@ -143,23 +211,37 @@ export class Dataset {
     }
     const fetched = new Date().toISOString()
     const body = JSON.stringify(result.data)
-    let cached = false
     // Partial observations remain visible with their matched count, never a cached success.
-    if (result.complete) {
-      try {
-        const budget = this.env.BUDGET.getByName('weather-writes')
-        const permit = await budget.fetch('https://internal/' + new TextEncoder().encode(body).length)
-        if (permit.ok) {
-          await bucket.put(key, body, {
-            customMetadata: { fetched, end: end ?? '', base: result.base ?? fetched },
-          })
-          cached = true
-        }
-      } catch {
-        // Valid fresh data still reaches the visitor if storage is unavailable.
-      }
-    }
+    const cached =
+      result.complete && (await write(key, body, { fetched, end: end ?? '', base: result.base ?? fetched }))
     return { body, fetched, cached, mode: cached ? (result.mode ?? 'MISS') : 'BYPASS' }
+  }
+
+  async power(query, counts) {
+    counts.nasaGate++
+    const gate = this.env.DATASETS.getByName('nasa-power-queue-v1')
+    const res = await gate.fetch('https://internal/nasa', { method: 'POST', body: JSON.stringify(query) })
+    if (res.headers.has('X-Nasa-Attempt')) counts.nasaCalls++
+    if (res.status === 429) counts.upstream429++
+    if (!res.ok) throw { status: res.status, retry: Number(res.headers.get('Retry-After')) }
+    return { body: await res.arrayBuffer(), start: query.start, end: res.headers.get('X-Last-Day') }
+  }
+
+  async write(counts, key, body, customMetadata) {
+    try {
+      const bytes = typeof body === 'string' ? new TextEncoder().encode(body).length : body.byteLength
+      const budget = this.env.BUDGET.getByName('weather-writes')
+      counts.budgetCalls++
+      const permit = await budget.fetch('https://internal/' + bytes)
+      if (!permit.ok) return false
+      counts.r2Puts++
+      await this.env.CACHE.put(key, body, { customMetadata })
+      counts.r2Bytes += bytes
+      return true
+    } catch {
+      // Valid fresh data still reaches the visitor if storage is unavailable.
+      return false
+    }
   }
 }
 
@@ -190,7 +272,7 @@ export class WriteBudget {
 }
 
 async function upstream(url, options) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(25000) })
+  const response = await fetch(url, { signal: AbortSignal.timeout(25000), ...options })
   if (response.status === 429 || response.status === 503) {
     const detail = await response.json().catch(() => null)
     const daily = /daily/i.test(detail?.reason || '')

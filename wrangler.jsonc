@@ -2,6 +2,8 @@
   "name": "weather-archive",
   "main": "worker/index.mjs",
   "compatibility_date": "2026-08-01",
+  "vars": { "CURRENT_WEATHER": "1", "RECENT_HISTORY": "1", "POWER_HISTORY": "1", "LANDSCAPES": "1", "WEATHER_USAGE": "1" },
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 } },
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "weather-api.eeshans.com", "custom_domain": true }],

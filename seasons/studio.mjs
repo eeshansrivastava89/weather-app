@@ -1,0 +1,106 @@
+import { clamp } from '../clock/math.mjs'
+export const pi = Math.PI
+export function random(seed) {
+  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+}
+export function mix(a, b, k) {
+  const alpha = clamp(k)
+  let s = '#'
+  for (let i = 1; i <= 5; i += 2) {
+    const x = parseInt(a.slice(i, i + 2), 16),
+      y = parseInt(b.slice(i, i + 2), 16)
+    s += Math.round(x + (y - x) * alpha)
+      .toString(16)
+      .padStart(2, '0')
+  }
+  return s
+}
+export function studio(c) {
+  function rect(x, y, w, h, color) {
+    c.fillStyle = color
+    c.fillRect(x, y, w, h)
+  }
+  function path(d, color, stroke, width = 1) {
+    const p = new Path2D(d)
+    if (color) {
+      c.fillStyle = color
+      c.fill(p)
+    }
+    if (stroke) {
+      c.strokeStyle = stroke
+      c.lineWidth = width
+      c.stroke(p)
+    }
+  }
+  function polygon(points, color) {
+    c.beginPath()
+    for (let i = 0; i < points.length; i += 2) c.lineTo(points[i], points[i + 1])
+    c.closePath()
+    c.fillStyle = color
+    c.fill()
+  }
+  function line(x, y, u, v, color, width = 1) {
+    c.beginPath()
+    c.moveTo(x, y)
+    c.lineTo(u, v)
+    c.strokeStyle = color
+    c.lineWidth = width
+    c.stroke()
+  }
+  function dot(x, y, w, h, color, rot = 0) {
+    c.beginPath()
+    c.ellipse(x, y, w, h, rot, 0, 2 * pi)
+    c.fillStyle = color
+    c.fill()
+  }
+  function grad(y, z, ...colors) {
+    const g = c.createLinearGradient(0, y, 0, z)
+    colors.forEach((col, i) => g.addColorStop(i / (colors.length - 1), col))
+    return g
+  }
+  function at(x, y, scale, fn) {
+    c.save()
+    c.translate(x, y)
+    c.scale(scale, scale)
+    fn()
+    c.restore()
+  }
+  return { c, path, rect, polygon, line, dot, grad, at }
+}
+
+// Palette order: high sky, horizon, sun, distant ridges, midtones, ink,
+// illuminated stone, vegetation, water, reflected sky.
+const palette = (s) => s.split(' ').map((color) => '#' + color)
+const blend = (a, b, k) => a.map((col, i) => mix(col, b[i], k))
+const winter = palette('92b1c8 ffdbb1 e87f48 8797ab 485e77 1c3149 e8d0aa 294d53 66899d d2d9d3')
+const spring = palette('85c6cf ffe2c2 f38763 85a5a7 477576 193d4a f9daa7 437450 61a1a7 e4e4c9')
+const summer = palette('57aece ffe7a6 ff9241 7794aa 38647b 14344c fbd78e 427259 34849c aeddd2')
+const fall = palette('c78362 ffdda3 dd572b b37763 804444 382937 fbb578 b44920 746f76 f4bb83')
+const rioCool = palette('65b4cf ffeab4 f5894a a1a396 426e70 193943 fff2d1 4d7550 3d9ca3 bde7cb')
+const rioHot = palette('6fc4bf ffc182 f35927 b98773 526274 223748 ffd79d 1e634c 097f8a 8ee3c9')
+const bombay = palette('cab09a ffd699 e66831 c08267 8b4d38 4b2b32 f6bb73 697042 a77562 ffd398')
+const monsoon = palette('688d9a c4dad1 d4b582 74969c 415661 202c3f b4987f 305f4a 3b656c 9ac4bf')
+const desert = palette('799fc4 ffbc7f f96831 b77368 985243 4b3033 ffbb71 8d753f bb6e44 f7cb71')
+const night = palette('13192d 834855 ffdd9d 6e5d77 3b3b53 101929 a07056 223a42 25394b 86635c')
+export function colors(s, dark) {
+  const { city, sunlight, bloom, autumn, water, cloud, monsoon: rain } = s
+  let day = blend(blend(blend(winter, summer, sunlight), spring, bloom), fall, autumn)
+  if (city === 'rio' || (city === 'auto' && s.tropical)) day = blend(rioCool, rioHot, sunlight)
+  if (city === 'mumbai') day = blend(bombay, monsoon, rain * 0.78 + water * 0.22)
+  if (city === 'auto' && s.dry) day = blend(day, desert, 0.41 + 0.55 * sunlight)
+  const weather = blend(day, monsoon, cloud * 0.36 + s.dayRain * 0.18)
+  if (s.map) {
+    // Water keeps its own hue, including along a river through desert.
+    weather[8] = mix(s.tropical ? '#157f89' : '#2b617c', '#629998', s.water * 0.45 + cloud * 0.28)
+    weather[9] = mix('#f7e9bb', '#8fcbc6', cloud * 0.55)
+    if (s.tropical) weather[7] = mix('#517038', '#0f5348', s.water)
+  }
+  if (s.greenWeight) {
+    const foliage = mix('#ad8a46', s.tropical ? '#144639' : '#265748', clamp((s.green - 0.13) / 0.55))
+    weather[7] = mix(weather[7], foliage, s.greenWeight * 0.72 * (1 - 0.85 * s.autumn))
+    weather[4] = mix(weather[4], foliage, 0.15 * s.greenWeight * (1 - s.autumn))
+  }
+  const [sky, horizon, sun, far, mid, ink, stone, leaf, sea, foam] =
+    dark || s.night ? blend(weather, night, s.night ? 0.94 : 0.75) : weather
+  return { sky, horizon, sun, far, mid, ink, stone, leaf, sea, foam, dark: dark || s.night, darkUI: dark }
+}

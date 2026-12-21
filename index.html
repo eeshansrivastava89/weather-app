@@ -9,16 +9,20 @@
     <link rel="canonical" href="https://weather.eeshans.com/" />
     <meta
       name="description"
-      content="Explore a year of local weather, predict a day's temperature and compare five forecasting models on the same dates."
+      content="Turn the dial through a year of local weather. Watch the landscape change with the seasons."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://weather.eeshans.com/" />
     <meta property="og:title" content="Weather Clock · Weather, Statistically." />
     <meta
       property="og:description"
-      content="Turn the dial through a year of weather. How well can you predict the next day?"
+      content="Turn the dial through a year of weather. Watch the landscape change with the seasons."
     />
     <link rel="icon" href="favicon.svg" />
+    <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
+    <link rel="modulepreload" href="clock/app.mjs" />
+    <link rel="modulepreload" href="clock/feed.mjs" />
+    <link rel="modulepreload" href="seasons/year.mjs" />
     <link rel="stylesheet" href="clock/clock.css" />
     <!-- analytics -->
     <script type="module" src="clock/app.mjs"></script>
@@ -80,12 +84,6 @@
             </div>
             <dl id="facts"></dl>
             <div id="insight"></div>
-            <div id="hint">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-                <path d="M3 13a9 9 0 1 1 5 7M3 6v7h7" />
-              </svg>
-              Drag the rim to travel through the year
-            </div>
             <button id="retry" class="solid" hidden>Try again</button>
           </div>
         </section>
@@ -99,15 +97,6 @@
               aria-valuemax="365"
               tabindex="0"
             ></canvas>
-            <div
-              hidden
-              id="inspect"
-              role="slider"
-              aria-label="Drag across the forecast chart to inspect a day"
-              aria-valuemin="1"
-              tabindex="0"
-            ></div>
-            <div hidden id="reading"></div>
             <div id="hub">
               <div id="hubDay"></div>
               <div id="hubYear"></div>
@@ -134,100 +123,7 @@
             </div>
           </figcaption>
         </figure>
-        <a
-          class="next advance"
-          data-ph-event="nav_clicked"
-          data-ph-target="predict"
-          data-ph-placement="clock"
-          href="#predict"
-          >Try a prediction <span>↓</span></a
-        >
-        <section id="predict" class="lesson">
-          <h2>Can you predict the weather?</h2>
-          <p id="challenge"></p>
-          <form id="guess">
-            <label for="slider">Your prediction <output id="value"></output></label>
-            <input type="range" id="slider" />
-            <div class="limits"><span></span><span></span></div>
-            <button class="solid" type="submit">Check prediction <span>→</span></button>
-          </form>
-          <div id="result" aria-live="polite" hidden></div>
-        </section>
-        <section id="experiment" class="lesson">
-          <h2>Which model was closest?</h2>
-          <p id="question"></p>
-          <div id="ahead" role="radiogroup" aria-labelledby="leadLabel">
-            <span id="leadLabel">How far ahead?</span>
-            <label><input type="radio" name="lead" value="1" checked />1 day</label>
-            <label><input type="radio" name="lead" value="3" />3 days</label>
-            <label><input type="radio" name="lead" value="7" />7 days</label>
-          </div>
-          <fieldset id="models" aria-label="Forecast model">
-            <div class="columns"><span>Model</span><span id="targetDate"></span><span>Avg. miss</span></div>
-          </fieldset>
-          <div id="tune" hidden>
-            <label for="window">Days to average <output id="length"></output></label>
-            <input type="range" id="window" min="1" max="30" value="7" />
-          </div>
-          <div id="compare" aria-live="polite">
-            <h3 id="modelName"></h3>
-            <p id="how"></p>
-            <p id="verdict"></p>
-          </div>
-          <div id="forward" hidden>
-            <div>
-              <div id="forecastDate"></div>
-              <p id="origin"></p>
-            </div>
-            <output id="future"></output>
-          </div>
-          <a
-            class="advance"
-            data-ph-event="nav_clicked"
-            data-ph-target="notebook"
-            data-ph-placement="clock"
-            href="#notebook"
-            >See the Python <span>↓</span></a
-          >
-        </section>
       </div>
-      <section id="notebook" class="wrap" aria-labelledby="notebookHeading">
-        <div class="notes">
-          <h2 id="notebookHeading"></h2>
-          <p id="recipe"></p>
-
-          <p id="inputs"></p>
-          <p>
-            Average the absolute differences between forecasts and recorded temperatures to get the
-            <strong>mean absolute error</strong> (MAE).
-          </p>
-
-          <button class="ph-no-capture" id="copy" type="button">Copy Python with data</button>
-          <span id="copyStatus" role="status"></span>
-          <textarea
-            hidden
-            readonly
-            class="ph-no-capture"
-            id="manual"
-            aria-label="Python with data for manual copying"
-          ></textarea>
-        </div>
-        <div class="cells">
-          <h3>Make one forecast</h3>
-          <pre><code id="python"></code></pre>
-          <h3>Test it on past dates</h3>
-          <pre><code id="scoreCode"></code></pre>
-          <div class="answer"><span id="answer"></span><span id="error"></span></div>
-        </div>
-        <a
-          class="advance"
-          data-ph-event="nav_clicked"
-          data-ph-target="experiment"
-          data-ph-placement="clock"
-          href="#experiment"
-          >Change model <span>↑</span></a
-        >
-      </section>
     </main>
     <footer class="wrap">
       <a
@@ -237,9 +133,7 @@
         href="https://eeshans.com/"
         >by eeshans.com ↗</a
       ><button id="sources">Sources &amp; methods</button
-      ><a data-ph-event="nav_clicked" data-ph-target="explore" data-ph-placement="clock" href="#explore"
-        >Back to the clock ↑</a
-      >
+      ><a href="https://www.openstreetmap.org/copyright" id="map-credit">© OpenStreetMap</a>
     </footer>
     <dialog class="ph-no-capture" id="search">
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
@@ -260,39 +154,65 @@
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
       <h2>Sources &amp; methods</h2>
       <p id="coverage"></p>
+
+      <h3>Reading the clock</h3>
       <p>
-        Each colored spoke spans one day’s low and high. Its color follows the daily mean from cold blue to
-        warm red. The ink line averages up to seven consecutive daily means. Blue strokes inside the ring show
-        precipitation, scaled by the square root of its share of the largest daily total.
+        Each spoke spans one day’s low and high. Warmer days are redder. The fine line tracks the mean
+        temperature over the last seven days, using fewer days at the start. Blue marks point inward with the
+        square root of daily precipitation, scaled to the wettest day.
       </p>
       <p>
-        Historical temperatures come from ERA5, a gridded reconstruction. The recent days, current conditions
-        and today’s range are model estimates. Weather data via
-        <a href="https://open-meteo.com/">Open-Meteo</a> under
-        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. City search uses GeoNames via
-        Open-Meteo and US ZIPs use Zippopotam.us.
+        <a href="https://open-meteo.com/en/docs">Open-Meteo</a> supplies current conditions and recent days in
+        local time. Today’s spoke uses full-day estimates. The temperature and precipitation above the clock
+        use the current interval. Older days use
+        <a href="https://power.larc.nasa.gov/docs/services/api/temporal/daily/">NASA POWER</a> in local solar
+        time. Both are regional estimates. A change of source can cause a jump.
       </p>
       <p>
-        Daylight is an approximation from latitude and date, without terrain or refraction. The scene is an
-        illustration. Its palette follows local temperature patterns and day length. Precipitation marks show
-        the daily amount, not its exact timing or type.
+        The clock refreshes on the quarter hour. Visitors at the same coordinates can share a reading
+        until the next update. If an update is late, “Saved” marks the last reading.
+        The browser can save eight locations. The previous 90 days refresh after local midnight.
+        NASA history can be reused for seven days and landscapes for 30 days.
+      </p>
+      <h3>Rain and seasons</h3>
+      <p>
+        Live drops need a wet weather code and at least 0.3 mm in 15 minutes. For past days, rain builds above
+        1 mm and peaks at 28.6 mm. This scale uses a sample of wet land days from
+        <a href="https://psl.noaa.gov/data/gridded/data.cpc.globalprecip.html">NOAA CPC in 2025</a>. Frequent
+        wet days make light rain more visible. Where snow codes are missing, the scene uses daily temperature
+        as a clue.
       </p>
       <p>
-        The lesson hides the next daily mean. On recent dates it replays the latest complete historical day.
-        Each forecast predicts the daily mean from past daily means alone. These are teaching models. The
-        historical reference is a gridded estimate. The replay assumes each daily mean was available at the
-        end of that day. It cannot account for later data revisions or reporting delays.
+        <a href="https://www.earthdata.nasa.gov/data/tools/gibs">NASA MODIS</a> imagery from 2025 sets a
+        regional seasonal pattern. The clock blends monthly greenness with recent warmth and rainfall.
+        Satellite snow can strengthen snow already supported by recent weather. Missing samples leave the
+        weather in control. The imagery describes one year.
       </p>
       <p>
-        All five models use the same test dates. Each fit sees up to 180 days ending 1, 3 or 7 days before its
-        target. We reserve at least 30 training days and test up to 90 dates. Short records give less reliable
-        scores. Nearest neighbors uses squared temperature differences and excludes sequences whose outcomes
-        overlap the latest three days. The lowest average absolute error wins for that sample. Tuning on the
-        test dates can make the winner look better than it will do on new dates.
+        Daylight follows latitude and date. The sky illustrates the season and cloud cover. Today uses the
+        local day or night flag from Open-Meteo. Past days use daylight. The sun and moon are symbolic.
+      </p>
+      <h3>Drawing the landscape</h3>
+      <p>
+        City and ZIP searches use GeoNames via Open-Meteo and
+        <a href="https://www.zippopotam.us/">Zippopotam.us</a>. The view favors water in front. Mountains use
+        <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen elevation</a>.
+        Buildings group nearby footprints and estimated heights. Where mapping is sparse, built-up land can
+        appear as low roofs.
       </p>
       <p>
-        The current forecast uses the selected rule with data through the last completed local day, including
-        recent Open-Meteo model estimates. The historical scores cover only the replay.
+        Seattle, Rio and Mumbai include hand-drawn landmarks in fixed district views. The clock looks for a
+        nearby city center using <a href="https://www.geonames.org/">GeoNames</a> and
+        <a href="https://www.naturalearthdata.com/">Natural Earth</a>. A distant skyline appears only where
+        the map shows a cluster of tall buildings between 2.6 and 35 km away. It shrinks and fades with
+        distance. Scale and visibility are illustrative. A ZIP represents a point within an area.
+      </p>
+      <p>
+        <a href="https://openfreemap.org/">OpenFreeMap</a> ©
+        <a href="https://openmaptiles.org/">OpenMapTiles</a>, data ©
+        <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Land cover ©
+        <a href="https://esa-worldcover.org/en/data-access">ESA WorldCover project 2021</a> / Contains
+        modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
       </p>
     </dialog>
   </body>

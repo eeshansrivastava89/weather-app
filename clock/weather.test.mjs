@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import { backtest } from '../analysis.mjs'
-import { shiftDate } from '../live.mjs'
+import { shiftDate } from './feed.mjs'
 import { geometry, hit } from './dial.mjs'
-import { adjustWindow, evaluate, methods, notebook } from './forecast.mjs'
-import { climate, daylight, lesson } from './weather.mjs'
+import { adjustWindow, evaluate, methods, notebook, lesson } from './forecast.mjs'
+import { climate, daylight } from './weather.mjs'
 
 // Deterministic test data never enters the browser.
 function series(date, length) {
@@ -98,7 +98,7 @@ test('standalone Python reproduces the selected day and average error for five m
       ),
   )
 })
-test('an archive limit leaves the missing arc blank and excludes today from learning', async (t) => {
+test('an archive limit leaves the missing arc blank and preserves today', async (t) => {
   const date = new Date().toISOString().slice(0, 10)
   const rows = series(shiftDate(date, -90), 91)
   const daily = { time: rows.map((d) => d.date) }
@@ -117,9 +117,7 @@ test('an archive limit leaves the missing arc blank and excludes today from lear
   const c = await climate({ latitude: 25, longitude: 30, place: 'Test' }, new AbortController().signal)
   assert.equal(c.days.length, 91)
   assert.equal(c.full, false)
-  assert.equal(c.era, false)
-  assert.equal(c.samples.at(-1).date, shiftDate(date, -1))
-  assert.equal(lesson(c.samples, date).count, 54)
+  assert.equal(c.samples.at(-1).date, date)
 })
 
 test('fast window changes preserve every forecast cutoff, model and score', () => {

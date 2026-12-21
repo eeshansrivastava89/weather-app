@@ -129,3 +129,11 @@ ${metric ? '' : 'forecast = forecast * 1.8 + 32\n'}mae = mean(errors)${metric ? 
 print(round(forecast, 1), round(mae, 2))`
   return { model, score, source: [data, model, score].join('\n\n') }
 }
+
+export function lesson(samples, selected) {
+  // When the dial reaches recent model days, replay the last available archive target.
+  const next = samples.findIndex((row) => row.date > selected)
+  const end = next < 0 ? samples.length - 1 : Math.max(37, next)
+  const count = Math.min(90, end - 35)
+  return { rows: samples.slice(0, end + 1), count }
+}

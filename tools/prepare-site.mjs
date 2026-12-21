@@ -8,34 +8,69 @@ const output = join(root, 'dist')
 const files = [
   'index.html',
   'favicon.svg',
-  'analysis.mjs',
-  'live.mjs',
+  'clock/feed.mjs',
+  'clock/math.mjs',
   'clock/index.html',
   'clock/clock.css',
   'clock/app.mjs',
   'clock/weather.mjs',
-  'clock/forecast.mjs',
+  'clock/shared.mjs',
   'clock/dial.mjs',
-  'clock/landscape.mjs',
+  'seasons/atlas.mjs',
+  'seasons/centers.json',
+  'seasons/satellite.mjs',
+  'seasons/local.mjs',
+  ...Array.from({ length: 72 }, (_, i) => 'seasons/atlas/' + i + '.bin'),
+  ...[
+    'bellevue',
+    'nyc',
+    'interlaken',
+    'honolulu',
+    'kochi',
+    'cairo',
+    'rio',
+    'mumbai',
+    'seattle',
+    'albuquerque',
+  ].map((key) => 'seasons/starter/' + key + '.bin'),
+  'seasons/geography.mjs',
+  'seasons/landmarks.mjs',
+  'seasons/print.mjs',
+  'seasons/projection.mjs',
+  'seasons/rain.mjs',
+  'seasons/studio.mjs',
+  'seasons/terrain.mjs',
+  'seasons/vector.mjs',
+  'seasons/vegetation.mjs',
+  'seasons/view.mjs',
+  'seasons/year.mjs',
 ]
 
 for (const name of files) {
   const source = lstatSync(join(root, name))
   if (!source.isFile() || !source.size) throw Error('Expected a non-empty file: ' + name)
 }
-for (const dir of ['', 'clock']) {
+const directories = ['', 'clock', 'seasons', 'seasons/atlas', 'seasons/starter']
+for (const dir of directories) {
   const path = join(output, dir)
   mkdirSync(path, { recursive: true })
   if (!lstatSync(path).isDirectory()) throw Error('Expected a real directory: ' + path)
   for (const entry of readdirSync(path, { withFileTypes: true })) {
     const name = join(dir, entry.name)
-    if (name === 'clock' && entry.isDirectory()) continue
+    if (directories.includes(name) && entry.isDirectory()) continue
     if (!entry.isFile() || !files.includes(name)) {
       throw Error('Unexpected entry in dist/. Review it before continuing: ' + name)
     }
   }
 }
 const marker = '<!-- analytics -->'
+// Only the production workflow points clients at the live Worker.
+const services =
+  process.env.WEATHER_SHARED_API === 'true'
+    ? ['current', 'recent', 'power', 'landscape']
+        .map((kind) => `<meta name="${kind}-api" content="https://weather-api.eeshans.com/v1/${kind}">`)
+        .join('\n    ')
+    : ''
 let analytics = ''
 if (process.env.PUBLIC_ENABLE_ANALYTICS === 'true') {
   const key = process.env.PUBLIC_POSTHOG_KEY
@@ -54,7 +89,10 @@ for (const name of files) {
   if (name === 'index.html') {
     const html = readFileSync(join(root, name), 'utf8')
     if (!html.includes(marker)) throw Error('Missing analytics placeholder in ' + name)
-    writeFileSync(join(output, name), html.replace(marker, () => analytics))
+    writeFileSync(
+      join(output, name),
+      html.replace(marker, () => services + '\n    ' + analytics),
+    )
   } else copyFileSync(join(root, name), join(output, name))
 }
 console.log('Prepared ' + files.length + ' static files in dist/. Nothing was published.')

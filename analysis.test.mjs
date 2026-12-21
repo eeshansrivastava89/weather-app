@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { sampleDays } from './test/series.mjs'
 import { backtest, bins, describe, fit, mean, regression, sampleMeans, score } from './analysis.mjs'
-import { ensembleRows, parseForecast } from './live.mjs'
+import { parseForecast, locations } from './clock/feed.mjs'
+import { ensembleRows } from './live.mjs'
 
 const series = sampleDays()
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-8, `${a} ≠ ${b}`)
@@ -158,7 +159,7 @@ test('five models handle seasonal, flat, trending, alternating and spiky series 
   }
 })
 
-import { locations, nearDate, shiftDate, pairedHighs, historyFor } from './live.mjs'
+import { nearDate, shiftDate, pairedHighs, historyFor } from './live.mjs'
 
 test('climate window wraps New Year and includes February 29 only when it occurs', () => {
   const reference = Array.from({ length: 10958 }, (_, i) => ({ date: shiftDate('1991-01-01', i), high: i }))

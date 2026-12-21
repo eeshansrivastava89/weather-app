@@ -21,10 +21,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test statistics, Python examples and forecast checks
-        run: node --test *.test.mjs clock/*.test.mjs
+      - name: Test weather, landscapes and usage tracking
+        run: node --test *.test.mjs clock/*.test.mjs seasons/*.test.mjs
       - name: Prepare public files
         env:
+          WEATHER_SHARED_API: 'true'
           PUBLIC_ENABLE_ANALYTICS: ${{ vars.PUBLIC_ENABLE_ANALYTICS }}
           PUBLIC_POSTHOG_KEY: ${{ secrets.PUBLIC_POSTHOG_KEY }}
           PUBLIC_POSTHOG_HOST: ${{ secrets.PUBLIC_POSTHOG_HOST }}
