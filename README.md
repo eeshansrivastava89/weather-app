@@ -111,4 +111,4 @@ python3 -m http.server 8776 --bind 127.0.0.1 --directory dist
 
 The [build script](tools/prepare-site.mjs) allows only browser assets. It stops on unexpected entries in an existing dist directory. Preserve an older build elsewhere before rebuilding. Never serve the repository root publicly. Ignored 2025 records are test fixtures only.
 
-Forecasting is deferred. The model, Python, verification and archive code remains available for research and regression tests outside the clock build. The [release checklist](docs/release.md) covers the existing GitHub Pages and Cloudflare infrastructure. Pushing to main triggers publication.
+Forecasting is deferred. Git history preserves the retired lessons, forecast models and verification code. The [release checklist](docs/release.md) covers the existing GitHub Pages and Cloudflare infrastructure. Pushing to main triggers publication.

@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { execFileSync } from 'node:child_process'
-import { backtest } from '../analysis.mjs'
 import { shiftDate } from './feed.mjs'
 import { geometry, hit } from './dial.mjs'
-import { adjustWindow, evaluate, methods, notebook, lesson } from './forecast.mjs'
 import { climate, daylight } from './weather.mjs'
 
 // Deterministic test data never enters the browser.
@@ -33,71 +30,6 @@ test('daylight follows the hemisphere and handles polar days', () => {
   assert.equal(daylight(-80, june), 0)
   assert.ok(daylight(45, june) > daylight(45, '2026-12-21'))
 })
-test('lesson hides the next day and bounds both ends of the available history', () => {
-  const mid = lesson(days, days[175].date)
-  assert.equal(mid.rows.at(-1), days[176])
-  assert.equal(mid.count, 90)
-  assert.equal(lesson(days, '2027-01-01').rows.at(-1), days.at(-1))
-  const early = lesson(days, days[0].date)
-  assert.equal(early.count, 2)
-  assert.equal(evaluate(early.rows, early.count, 7, 30).tests[0].pred.persistence, days[29].t)
-  assert.throws(() => evaluate(early.rows, early.count + 1, 7, 30), /Insufficient/)
-})
-test('90-day scores agree with the existing backtest for all three horizons', () => {
-  for (const h of [1, 3, 7]) {
-    const models = backtest(days, h, 90)
-    const { scores, tests } = evaluate(days, 90, h, 7)
-    for (const m of models) {
-      assert.equal(scores[m.key], m.mae)
-      assert.deepEqual(
-        tests.map((t) => t.pred[m.key]),
-        m.rows.map((t) => t.pred),
-      )
-      assert.deepEqual(
-        tests.map((t) => t.date),
-        m.rows.map((t) => t.date),
-      )
-    }
-    assert.equal(evaluate(days, 90, h, 1).scores.average, scores.persistence)
-  }
-})
-test('changing all temperatures after the forecast cutoff cannot alter any prediction', () => {
-  for (const h of [1, 3, 7]) {
-    const pred = (rows) => evaluate(rows, 90, h, 30).tests.at(-1).pred
-    assert.deepEqual(pred(days), pred(days.map((d, i) => (i >= days.length - h ? { ...d, t: 100 } : d))))
-  }
-})
-test('standalone Python reproduces the selected day and average error for five models in both units', () => {
-  const scripts = [],
-    expected = []
-  for (const rows of [days, days.slice(-90), days.slice(-38)]) {
-    const { count } = lesson(rows, rows.at(-1).date)
-    for (const h of [1, 3, 7]) {
-      const results = evaluate(rows, count, h, h === 7 ? 30 : 7)
-      for (const key of Object.keys(methods))
-        for (const metric of [false, true]) {
-          const i = metric ? 0 : count - 1
-          const { source, model, score } = notebook(rows, results, key, i, metric)
-          assert.ok(source.includes(model) && source.includes(score))
-          scripts.push(source.replace('print(round(forecast, 1), round(mae, 2))', 'print(forecast,mae)'))
-          const t = results.tests[i].pred[key]
-          expected.push([metric ? t : t * 1.8 + 32, results.scores[key] * (metric ? 1 : 1.8)])
-        }
-    }
-  }
-  const actual = execFileSync('python3', ['-'], { input: scripts.join('\n'), encoding: 'utf8' })
-    .trim()
-    .split('\n')
-  assert.equal(actual.length, expected.length)
-  actual.forEach((line, i) =>
-    line
-      .split(' ')
-      .map(Number)
-      .forEach((x, j) =>
-        assert.ok(Math.abs(x - expected[i][j]) < 1e-8, i + ' ' + line + ' vs ' + expected[i]),
-      ),
-  )
-})
 test('an archive limit leaves the missing arc blank and preserves today', async (t) => {
   const date = new Date().toISOString().slice(0, 10)
   const rows = series(shiftDate(date, -90), 91)
@@ -118,14 +50,4 @@ test('an archive limit leaves the missing arc blank and preserves today', async 
   assert.equal(c.days.length, 91)
   assert.equal(c.full, false)
   assert.equal(c.samples.at(-1).date, date)
-})
-
-test('fast window changes preserve every forecast cutoff, model and score', () => {
-  for (const h of [1, 3, 7]) {
-    const board = evaluate(days, 90, h, 7)
-    for (const w of [1, 30, 12, 7]) {
-      adjustWindow(days, board, w)
-      assert.deepEqual(board, evaluate(days, 90, h, w))
-    }
-  }
 })

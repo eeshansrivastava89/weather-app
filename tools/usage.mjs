@@ -120,7 +120,7 @@ function report(day) {
       ' · budget checks  ' +
       cf.budgetCalls,
   )
-  console.log('Browser-only traffic excluded. These are application counters, not a bill.')
+  console.log('Browser-only traffic excluded. Check Cloudflare billing for charges.')
   if (sampled) console.warn('Cloudflare sampled results. Counts may be approximate.')
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)

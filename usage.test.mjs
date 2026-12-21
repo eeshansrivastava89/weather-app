@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Dataset } from './worker/index.mjs'
+import worker, { Dataset, WriteBudget } from './worker/index.mjs'
 import { sampleCurrent } from './test/current-samples.mjs'
 import { sampleRecent } from './test/recent-samples.mjs'
 import { samplePower } from './test/power-samples.mjs'
@@ -147,4 +147,31 @@ test('report distinguishes true hits from joins and shows sampling or absent dat
   assert.deepEqual(cacheReport(rows).recent, { requests: 10, hits: 4, joins: 3, failed: 1, hitRate: '40.0%' })
   assert.deepEqual(cacheReport(new Map()), {})
   assert.throws(() => aggregates({ run: { status: 'FAILED' } }))
+})
+
+test('retired API routes cannot invoke storage or providers', async () => {
+  const headers = { Origin: 'https://weather.eeshans.com' }
+  for (const name of ['history', 'climate', 'reference', 'previous', 'gefs']) {
+    const req = new Request('https://example.test/v1/' + name + '?latitude=40&longitude=-73&timezone=UTC', {
+      headers,
+    })
+    assert.equal((await worker.fetch(req, {})).status, 400)
+  }
+})
+
+test('daily write budget limits both bytes and the number of writes', async () => {
+  const values = new Map()
+  const storage = {
+    get: (key) => values.get(key),
+    put: (key, value) => values.set(key, value),
+    transaction(fn) {
+      return fn(this)
+    },
+  }
+  const gate = new WriteBudget({ storage })
+  const reserve = (bytes) => gate.fetch(new Request('https://internal/' + bytes))
+  assert.equal((await reserve(200000000)).status, 204)
+  assert.equal((await reserve(1)).status, 429)
+  storage.put('usage', { date: new Date().toISOString().slice(0, 10), count: 20000, bytes: 1 })
+  assert.equal((await reserve(1)).status, 429)
 })
