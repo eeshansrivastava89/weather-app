@@ -118,7 +118,7 @@ test('daily IDs rotate, monitoring is opt-in and reporting errors never block we
   assert.equal(events.length, 2)
 })
 
-import { aggregates, cacheReport, query } from './tools/usage.mjs'
+import { aggregates, cacheReport, consistentCounts, query } from './tools/usage.mjs'
 
 test('daily report uses UTC windows and limits queries to weather events', () => {
   const now = Date.parse('2026-01-02T02:00Z')
@@ -174,4 +174,15 @@ test('daily write budget limits both bytes and the number of writes', async () =
   assert.equal((await reserve(1)).status, 429)
   storage.put('usage', { date: new Date().toISOString().slice(0, 10), count: 20000, bytes: 1 })
   assert.equal((await reserve(1)).status, 429)
+})
+
+test('report rejects inconsistent snapshots while Cloudflare ingests requests', () => {
+  const routes = new Map([
+    ['current', { requests: 6 }],
+    ['recent', { requests: 12 }],
+  ])
+  assert.ok(consistentCounts(routes, { requests: 18 }, { workerCalls: 18 }))
+  assert.equal(consistentCounts(routes, { requests: 19 }, { workerCalls: 20 }), false)
+  assert.equal(consistentCounts(routes, { requests: 18 }, { workerCalls: 20 }), false)
+  assert.equal(consistentCounts(routes, { requests: 19 }, { workerCalls: 18 }), false)
 })

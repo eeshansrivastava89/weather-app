@@ -69,6 +69,11 @@ export function cacheReport(rows) {
   )
 }
 
+export function consistentCounts(routes, upstream, cf) {
+  const requests = [...routes.values()].reduce((sum, row) => sum + row.requests, 0)
+  return requests === upstream.requests && requests === cf.workerCalls
+}
+
 function report(day) {
   const now = Date.now()
   let sampled = false
@@ -85,12 +90,23 @@ function report(day) {
     console.log('No events yet. Recent traffic can take a minute to appear.')
     return
   }
-  console.table(cacheReport(routes))
-  const upstream = read(['locationId', 'openCalls', 'openUnits', 'nasaCalls', 'mapCalls', 'upstream429']).get(
-    'total',
-  )
+  const upstream = read([
+    'requests',
+    'locationId',
+    'openCalls',
+    'openUnits',
+    'nasaCalls',
+    'mapCalls',
+    'upstream429',
+  ]).get('total')
   const cf = read(['workerCalls', 'objectCalls', 'r2Reads', 'r2Puts', 'r2Bytes', 'budgetCalls']).get('total')
   if (!upstream || !cf) throw Error('Incomplete usage report. Retry after ingestion.')
+  if (!consistentCounts(routes, upstream, cf)) {
+    console.warn('Partial report. Cloudflare counts differ across queries. Retry in a minute.')
+    process.exitCode = 1
+    return
+  }
+  console.table(cacheReport(routes))
   console.log('Distinct locations (estimate)  ' + upstream.locationId)
   console.log(
     'Open-Meteo  ' +
