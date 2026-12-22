@@ -14,7 +14,7 @@ export function prepareGlobe() {
   return map
 }
 
-// The old view remains interactive beneath the canvas. The caller waits
+// Trace the trip inside the loading dial. The caller waits
 // only until final approach and never waits for a missing globe asset.
 export function travel(plate, from, to, dark) {
   const trip = route(from, to)
@@ -23,13 +23,7 @@ export function travel(plate, from, to, dark) {
   layer.className = 'globe'
   layer.setAttribute('aria-hidden', 'true')
   const start = performance.now()
-  let frame,
-    finish,
-    resolveDone,
-    closed = false
-  const done = new Promise((resolve) => {
-    resolveDone = resolve
-  })
+  let frame, finish, closed = false
   const approach = new Promise((resolve) => {
     finish = resolve
   })
@@ -38,10 +32,8 @@ export function travel(plate, from, to, dark) {
     clearTimeout(timeout)
     if (closed) return
     closed = true
-    resolveDone()
     cancelAnimationFrame(frame)
     layer.remove()
-    plate.classList.remove('travelling')
     finish()
   }
   prepareGlobe()
@@ -49,7 +41,6 @@ export function travel(plate, from, to, dark) {
       if (!earth || closed || performance.now() - start > edgeMs) return stop()
       clearTimeout(timeout)
       plate.append(layer)
-      plate.classList.add('travelling')
       const paint = globe(layer, earth, trip, dark)
       function step(time) {
         if (closed) return
@@ -58,7 +49,6 @@ export function travel(plate, from, to, dark) {
         const remaining = trip.duration - (time - start)
         if (remaining <= edgeMs) {
           finish()
-          plate.classList.remove('travelling')
           layer.style.opacity = remaining / edgeMs
           layer.style.transform = 'scale(' + (1 + 0.12 * (1 - remaining / edgeMs)) + ')'
         }
@@ -79,7 +69,7 @@ export function travel(plate, from, to, dark) {
       step(performance.now())
     })
     .catch(stop)
-  return { approach, done, stop, km: trip.km }
+  return { approach, stop }
 }
 
 // Hold one composite, never a second weather engine. A dissolve keeps
@@ -149,6 +139,3 @@ export function lastPlace() {
     return { latitude, longitude, place }
   } catch {}
 }
-
-export const landscapeMs = 2600
-export const assemblyMs = 3200

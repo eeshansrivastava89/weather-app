@@ -1,11 +1,12 @@
+import { firstVisit, welcome } from './welcome.mjs'
 import { picker } from './picker.mjs'
-import { travel, prepareGlobe, dissolve, landscapeMs, assemblyMs, remember, lastPlace } from './journey.mjs'
+import { travel, prepareGlobe, dissolve, remember, lastPlace } from './journey.mjs'
 import { measurement } from './metrics.mjs'
 import { airFor, airReading, airNote, completedAir } from './air.mjs'
 import { fresh as isFresh } from './weather.mjs'
 import { locations } from './search.mjs'
 import { condition, intervalMs, intervalStart } from './feed.mjs'
-import { climate, composeYear, selectStories, places, examples } from '../seasons/year.mjs'
+import { climate, composeYear, places, examples } from '../seasons/year.mjs'
 import { visibleRise, ridgeTemperature } from '../seasons/snow.mjs'
 import { frameAt } from '../seasons/scene.mjs'
 import { openGallery, paintCard, saveScene, postcardHash, readPostcard, thumbnail } from './gallery.mjs'
@@ -86,6 +87,11 @@ $('#place').onclick = () => {
   play(false)
   openPicker(data?.place)
 }
+const welcomeView = welcome(reduced, () => openPicker(data?.place))
+$('#demo').onclick = () => {
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  load(choices.find((place) => place.key === 'seattle'), false, 'demo')
+}
 const gallery = $('#gallery')
 // The landscape comparison is link-only. The main clock stays portrait.
 const args = new URLSearchParams(location.search)
@@ -142,8 +148,10 @@ function followCard() {
     gallery.close()
     return
   }
+  welcomeView.hide()
+  welcomeView.exit()
   play(false)
-  interrupt()
+  stopFlight()
   if (!gallery.open) gallery.showModal()
   const entry = history.state?.fromClock ? 'history' : 'link'
   if (entry === 'link') metrics?.followLink()
@@ -154,7 +162,7 @@ function followCard() {
   wide = requestedCard.wide
   const { place, date } = requestedCard
   label($('#sheet'), 'Drawing ' + escapeName(place.place) + ' · ' + fullDate(date) + '…')
-  if (data && locationKey(data.place) === locationKey(place) && !destination) finishCard()
+  if (data && locationKey(data.place) === locationKey(place) && !loading) finishCard()
   else load(place)
 }
 function closeCard(event) {
@@ -172,7 +180,7 @@ addEventListener('popstate', followCard)
 gallery.oncancel = closeCard
 $('#artBack').onclick = closeCard
 $('#showArt').onclick = () => {
-  if (!data || data.pending || destination) return
+  if (!data || data.pending || !$('#arrival').hidden) return
   play(false)
   const frame = frameAt(year, data.days[index].date, { story: !!highlight })
   const style = { dark, metric, wide }
@@ -210,90 +218,27 @@ const zip = args.get('zip')
 const linked = choices.find((p) => p.key === (args.get('city') ?? args.get('seasons')))
 const returning = lastPlace()
 const start = linked ?? returning ?? examples.find((p) => p.key === 'interlaken')
-let debut = false
-let opening, flight, destination
+let flight
 function stopFlight() {
   flight?.stop()
   flight = null
 }
-function endOpening() {
-  debut = false
-  if (!opening) return
-  for (const animation of opening.animations) animation.cancel()
-  opening = null
-  $('#story').classList.remove('opening', 'placing-rim')
-  showDay()
-}
-function interrupt() {
-  endOpening()
-  stopFlight()
-}
-addEventListener('pointerdown', interrupt, true)
-addEventListener('keydown', interrupt, true)
-addEventListener('pagehide', interrupt)
-function beginOpening(days) {
-  if (!debut || document.hidden || reduced.matches || days.length < 2) return
-  debut = false
-  const animations = []
-  opening = { start: performance.now(), reveal: 0, landscape: 0, lastPaint: 0, animations }
-  $('#story').classList.add('opening', 'placing-rim')
-  for (const [selector, delay, transform] of [
-    ['#place', 0, 'translateX(-22px)'],
-    ['#when', 90, 'translateX(-16px)'],
-    ['.reading', 150, 'translateX(30px)'],
-    ['#facts', 240, 'translateX(-24px)'],
-    ['#insight', 310, 'translateX(16px)'],
-    ['#transport', 0, 'none'],
-    ['#hub', 830, 'scale(.58)'],
-  ]) {
-    animations.push(
-      $(selector).animate(
-        [
-          { opacity: selector === '#place' ? 0.62 : 0, transform },
-          { opacity: 1, transform: 'none' },
-        ],
-        { duration: 820, delay, fill: 'backwards', easing: 'cubic-bezier(0.23,1,0.32,1)' },
-      ),
-    )
-  }
-}
-function openingFrame(t) {
-  const age = Math.max(0, t - opening.start)
-  if (age >= assemblyMs) {
-    endOpening()
-    return true
-  }
-  // Release the rim once, independent of archive arrival. A late, verified
-  // comparison can appear immediately without restarting the opening.
-  if (age >= 400 && !opening.rim) {
-    opening.rim = true
-    $('#story').classList.remove('placing-rim')
-  }
-  opening.reveal = age / assemblyMs
-  const painting = opening.landscape < 1 && (age >= landscapeMs || t - opening.lastPaint >= 30)
-  if (painting) {
-    opening.lastPaint = t
-    opening.landscape = Math.min(1, age / landscapeMs)
-    scene.paint(frameAt(year, data.days[index].date), dark, elapsed, opening.landscape)
-  }
-  viz.draw({ geo, index, reveal: opening.reveal })
-  return painting
-}
+addEventListener('pagehide', stopFlight)
 async function load(place, refresh = false, source = 'initial') {
   const fromCard = !!requestedCard
   const started = performance.now()
-  let waitForMap
+  const demo = source === 'demo'
   stopFlight()
-  if (opening) endOpening()
-  debut = !fromCard && !refresh && !reduced.matches && !document.hidden
-  destination = null
-  $('#story').classList.remove('in-transit')
-  if (!refresh) metrics?.begin(source)
+  if (!refresh) metrics?.begin(demo ? 'initial' : source)
   task?.abort()
   clearTimeout(refreshTimer)
   retryPlace = null
   const controller = (task = new AbortController())
   const { signal } = controller
+  const intro = demo || (!data && !returning && source === 'initial' && firstVisit())
+  const arrival = !fromCard && (!refresh || !data || locationKey(place) !== locationKey(data.place))
+    ? welcomeView.start(escapeName(place.place ?? place.zip), intro, signal) : null
+  let fallback
   loading = true
   $('#story').setAttribute('aria-busy', 'true')
   $('#retry').hidden = true
@@ -318,25 +263,16 @@ async function load(place, refresh = false, source = 'initial') {
     if (switching) {
       $('#showArt').disabled = true
       highlight = null
-      destination = escapeName(place.place)
-      $('#story').classList.add('in-transit')
-      if (!reduced.matches && !document.hidden && data.days.length > 1)
-        flight = travel($('.plate'), data.place, place, dark)
-      showDay(false)
+      if (arrival && !reduced.matches && !document.hidden && data.days.length > 1)
+        flight = travel($('#travelFace'), data.place, place, dark)
     }
     const journey = flight
-    if (journey)
-      journey.done.then(() => {
-        if (signal.aborted || flight !== journey) return
-        flight = null
-        if (destination) showDay(false)
-      })
     const cached = yearCache.get(key)
     // Reuse only completed noons while the current archive is in flight.
     let air = completedAir(cached?.air, place)
     let archivePending = true
     let presented = false
-    void airFor(place, signal, cached?.air).then((series) => {
+    const archive = airFor(place, signal, cached?.air).then((series) => {
       if (signal.aborted) return
       archivePending = false
       air = series
@@ -348,140 +284,70 @@ async function load(place, refresh = false, source = 'initial') {
         finishCard()
         return
       }
-      if (!opening && !playing && !highlight && !drag && !gallery.open && !reduced.matches && !document.hidden)
+      if (!welcomeView.active && !playing && !highlight && !drag && !gallery.open && !reduced.matches && !document.hidden)
         dissolve($('#scene'), 260)
       data.pendingAir = series
-      if (!drag && !highlight) showDay()
+      if (!drag && !highlight && !welcomeView.active) showDay()
       finishCard()
     })
-    function selection() {
-      if (!data || (data.preview ? data.automatic : index === data.days.length - 1)) return null
-      return data.days[index].date
-    }
-    let selected = selection()
-    function display(result) {
-      if (signal.aborted) return
-      clearTimeout(waitForMap)
-      if (result.pending && (result.days.length < 2 || data?.preview)) {
-        // Cold maps can take longer than the current reading. Show the
-        // reading separately without inventing a temporary landscape.
-        if (!data && result.weather?.current) {
-          const live = result.weather.current
-          label(
-            $('#when'),
-            temp(live.temperature_2m) + ' · ' + condition(live.weather_code) + ' · Loading the landscape…',
-          )
-        }
-        return
-      }
-      // Let a fast map arrive during the flight. After that the verified
-      // weather stands on its own. Never flash the last city's geography or
-      // move the camera twice as individual fallback tiles finish.
-      if (result.pending && !result.complete) {
-        if (refresh || fromCard || (presented && (!data.waitingMap || data.days === result.days))) return
-        const grace = 950 - (performance.now() - started)
-        if (grace > 0) {
-          waitForMap = setTimeout(() => display(result), Math.ceil(grace))
-          return
-        }
-        result = { ...result, waitingMap: true, map: null, terrain: null, rises: null, distances: null }
-      }
-      if (presented || data?.preview || switching) selected = selection()
-      if (result.pending && selected && selected < result.days[0].date) return
-      const arriving = presented && data.waitingMap && !result.waitingMap
-      if (((switching && !presented) || arriving) && !reduced.matches && !document.hidden)
-        dissolve($('#scene'), arriving ? 480 : 360)
-      destination = null
-      $('#story').classList.remove('in-transit')
-      if (!presented) beginOpening(result.days)
-      const checkingHistory = archivePending && result.days.some((d) => d.source === 'NASA POWER')
-      // A failed archive can leave the exact preview on screen. Finalize
-      // the stories and controls without rebuilding the same scene.
-      if (
-        presented && !data.waitingMap && !result.pending && data.days === result.days &&
-        data.map === result.map && data.air === air
-      ) {
-        data.pending = false
-        settleStories()
-        $('#saveScene').disabled = false
-        showDay(false)
-      } else {
-        present({ ...result, air, checkingHistory }, place, selected)
-      }
-      if (!fromCard && !presented && !refresh && (source !== 'initial' || linked || zip))
-        remember(place, source !== 'initial')
-      if (
-        !presented &&
-        !refresh &&
-        source === 'initial' &&
-        !fromCard &&
-        !zip &&
-        !linked &&
-        returning &&
-        result.days.length > 1
-      )
-        metrics?.action('place_resumed')
-      metrics?.rendered(key, result.days.length, result.complete, result.pending, year.place)
-      presented = true
-      finishCard()
-    }
-    function archive({ older, view }) {
-      if (place.key !== 'interlaken' || !debut || signal.aborted || data || !older?.length) return
-      const days = older.slice(30)
-      beginOpening(days)
-      if (!opening) return
-      present(
-        {
-          ...view,
-          days,
-          samples: older,
-          preview: true,
-          automatic: true,
-          pending: true,
-          weather: { timezone: 'Europe/Zurich' },
-        },
-        place,
-        null,
-      )
-    }
-    // Buffer the newest coherent preview until the camera is on approach.
-    let buffered,
-      approaching = !journey
-    const arrived = journey?.approach.then(() => {
-      approaching = true
-      if (buffered && !signal.aborted) display(buffered)
-    })
-    function preview(result) {
-      if (approaching) display(result)
-      else buffered = result
-    }
     let result = cached
     if (refresh || !isFresh(cached) || !cached.complete || !cached.full) {
-      result = await climate(place, signal, cached, preview, archive)
+      // Hold the starter for offline recovery only. Never mount a second,
+      // incomplete dial while the live reading or the map is in flight.
+      result = await climate(place, signal, cached, null, (pack) => { fallback = pack })
       signal.throwIfAborted()
-      // The archive can finish before the map. Keep it for warm switches too.
       yearCache.set(key, { ...result, air })
       if (yearCache.size > 6) yearCache.delete(yearCache.keys().next().value)
     }
-    clearTimeout(waitForMap)
-    buffered = null
-    await arrived
+    if (arrival) {
+      // A stalled optional archive must not hold the visitor for its full
+      // transport timeout. The verified base year is already complete.
+      let timer
+      const grace = new Promise((resolve) => {
+        timer = setTimeout(resolve, Math.max(0, 10000 - (performance.now() - started)))
+      })
+      await Promise.all([arrival.invitation, journey?.approach, Promise.race([archive, grace])])
+      clearTimeout(timer)
+    }
     signal.throwIfAborted()
-    display(result)
+    const selected = !demo && data && !data.preview && index !== data.days.length - 1
+      ? data.days[index].date : null
+    stopFlight()
+    const checkingHistory = archivePending && result.days.some((d) => d.source === 'NASA POWER')
+    present({ ...result, air, checkingHistory }, place, selected)
+    presented = true
+    if (!fromCard && !refresh && !demo && (source !== 'initial' || linked || zip))
+      remember(place, source !== 'initial')
+    if (!refresh && source === 'initial' && !fromCard && !zip && !linked && returning && result.days.length > 1)
+      metrics?.action('place_resumed')
+    metrics?.rendered(key, result.days.length, result.complete, false, year.place)
+    await arrival?.reveal({
+      stops: geo.stops, current: index, rows: geo.rows,
+      turn: setDay,
+      open(stop) {
+        highlight = stop
+        index = stop.index
+        showDay()
+      },
+      card: () => $('#showArt').click(),
+    })
+    signal.throwIfAborted()
+    finishCard()
   } catch (error) {
     if (signal.aborted) return
     if (requestedCard) resetCard('Could not load this postcard. Return to the clock to try again.')
     controller.abort()
-    destination = null
+    welcomeView.hide()
+    if (!data && !fromCard && place.key === 'interlaken' && fallback?.older?.length && fallback.view) {
+      present({ ...fallback.view, days: fallback.older.slice(30), samples: fallback.older,
+        preview: true, pending: true, weather: { timezone: 'Europe/Zurich' } }, place, null)
+    }
     stopFlight()
-    endOpening()
-    $('#story').classList.remove('in-transit')
     metrics?.action('experience_error', { category: error.limit ? 'limit' : 'weather' })
     if (!data) label($('#insight'), '')
     if (!error.retry) console.warn(error)
     if (error.retry) retryPlace = place
     if (data) {
-      if (data.preview) data.failed = true
       // A failed switch may leave the previous city on screen after its
       // archive request was aborted. Settle it with the available evidence.
       data.checkingHistory = false
@@ -695,7 +561,7 @@ function refresh() {
     showDay(false)
   }
   if (loading || (!data && !retryPlace) || Date.now() < nextRefresh) return
-  if (playing || drag || opening) {
+  if (playing || drag || welcomeView.active) {
     scheduleRefresh(Date.now() + 1000)
     return
   }
@@ -760,9 +626,7 @@ function markStops() {
       pin.ariaLabel = 'Show comparison for ' + pin.title
       pin.onclick = () => {
         if (highlight === stop) return dismissStory('marker')
-        endOpening()
         metrics?.story(locationKey(data.place), stop, 'marker')
-        if (data.preview) data.automatic = false
         // Select before pausing so a late archive waits for this comparison.
         highlight = stop
         if (playing) {
@@ -833,18 +697,9 @@ function showComparison(words) {
   label($('#lastValue'), after)
 }
 
-// Adding markers to the same observations does not require another
-// season simulation, dial base or landscape. Keep the replay position.
-function settleStories() {
-  delete year.storiesPending
-  selectStories(year)
-  updateStories()
-  if (playing) startReplay(false)
-}
-
 function showDay(paint = true) {
   // A late archive can add upcoming stops. Keep the day and any held comparison stable.
-  if (data.pendingAir && !highlight && !drag) {
+  if (data.pendingAir && !highlight && !drag && !welcomeView.active) {
     data.checkingHistory = false
     data.air = data.pendingAir
     data.pendingAir = null
@@ -921,41 +776,27 @@ function showDay(paint = true) {
       : '',
   )
   const words = highlight && storyText(highlight, metric, storyContext(highlight, year))
-  const note = destination
-    ? flight
-      ? 'To ' +
-        destination +
-        ' · ' +
-        Math.round(flight.km * (metric ? 1 : 1 / 1.609344)).toLocaleString('en-US') +
-        (metric ? ' km' : ' mi')
-      : 'Loading ' + destination + '…'
-    : data.waitingMap
-      ? 'Drawing the landscape…'
-      : highlight
-        ? words.caption
-        : playing
-          ? ''
-          : data.preview
-            ? data.failed
-              ? 'Archive · Live weather unavailable'
-              : 'Archive · Loading today’s weather…'
-            : data.days.length === 1
-              ? data.pending
-                ? 'Loading the year…'
-                : 'Today only · History unavailable'
-              : !data.full
-                ? data.days.length + (data.pending ? ' days · Loading the year…' : ' days · Older history unavailable')
-                : (low && airReading(air, metric)) ||
-                  distance ||
-                  comparison ||
-                  (current
-                    ? 'Drag the rim to explore the past year.'
-                    : index >= 29
-                      ? 'Precipitation over 30 days · ' + rain30
-                      : 'Daily precipitation · ' + amount)
+  const note = highlight
+    ? words.caption
+    : playing
+      ? ''
+      : data.preview
+        ? 'Archive · Live weather unavailable'
+        : data.days.length === 1
+          ? 'Today only · History unavailable'
+          : !data.full
+            ? data.days.length + ' days · Older history unavailable'
+            : (low && airReading(air, metric)) ||
+              distance ||
+              comparison ||
+              (current
+                ? 'Drag the rim to explore the past year.'
+                : index >= 29
+                  ? 'Precipitation over 30 days · ' + rain30
+                  : 'Daily precipitation · ' + amount)
   $('#insight').classList.toggle(
     'important',
-    !!destination || !!data.waitingMap || !!playing || !!highlight || airEnabled || km != null || data.rise >= 500 || !data.full,
+    !!playing || !!highlight || airEnabled || km != null || data.rise >= 500 || !data.full,
   )
   showComparison(words)
   label($('#insight'), current && data.stale && retryPlace ? 'Update delayed · Retrying automatically' : note)
@@ -967,13 +808,12 @@ function showDay(paint = true) {
     relative + ', ' + fullDate(d.date) + ', ' + temp(d.low) + ' to ' + temp(d.high),
   )
   if (!paint) return
-  const reveal = opening?.reveal ?? 1
-  scene.paint(frameAt(year, d.date), dark, reduced.matches ? 0 : elapsed, opening?.landscape ?? 1)
-  if (!opening && !drag && !playing) updateThumbnail()
+  scene.paint(frameAt(year, d.date), dark, reduced.matches ? 0 : elapsed)
+  if (!drag && !playing) updateThumbnail()
   viz.draw({
     geo,
     index,
-    reveal,
+    reveal: 1,
     comparing: highlight && highlight.values.length / 2,
     replayFrom: playing?.from,
   })
@@ -985,7 +825,7 @@ let thumbnailTimer
 function updateThumbnail() {
   clearTimeout(thumbnailTimer)
   thumbnailTimer = setTimeout(() => {
-    if (!opening && !drag && (!playing || highlight)) thumbnail($('#thumbnail'), $('#land'), $('#air'))
+    if (!drag && (!playing || highlight)) thumbnail($('#thumbnail'), $('#land'), $('#air'))
   }, 90)
 }
 function setDay(i) {
@@ -993,7 +833,6 @@ function setDay(i) {
   if (index === next) return
   index = next
   highlight = null
-  if (data.preview) data.automatic = false
   showDay()
 }
 function playbackButton() {
@@ -1007,7 +846,6 @@ function playbackButton() {
 }
 function startReplay(rewind) {
   if (rewind) index = 0
-  if (data.preview) data.automatic = false
   highlight = null
   const now = performance.now()
   playing = {
@@ -1072,7 +910,6 @@ function replayFrame(t) {
   })
 }
 $('#play').onclick = () => {
-  endOpening()
   play(!playing)
   if (playing) metrics?.action('replay_started')
   else {
@@ -1143,13 +980,12 @@ plot.onlostpointercapture = () => {
   else updateThumbnail()
 }
 function animate(t) {
-  if (data && !document.hidden && !gallery.open) {
+  if (data && !document.hidden && !gallery.open && $('#arrival').hidden) {
     const repaintAir = !reduced.matches && t - lastTime > 33
     if (repaintAir) {
       if (lastTime) elapsed += Math.min(0.08, (t - lastTime) / 1000)
       lastTime = t
     }
-    const painted = opening && openingFrame(t)
     const previous = index
     if (pendingMove) {
       scrub(pendingMove)
@@ -1158,14 +994,14 @@ function animate(t) {
     if (playing) replayFrame(t)
     if (highlight && repaintAir) paintStory()
     // A date change already repaints both layers with the new elapsed time.
-    if (repaintAir && !painted && index === previous) scene.atmosphere(elapsed)
+    if (repaintAir && index === previous) scene.atmosphere(elapsed)
   }
   requestAnimationFrame(animate)
 }
 document.onvisibilitychange = () => {
   if (!document.hidden && data) localTime()
   if (document.hidden) {
-    interrupt()
+    stopFlight()
     metrics?.cancel()
   }
   if (document.hidden && playing) play(false)
@@ -1218,7 +1054,7 @@ addEventListener('resize', () => {
   frame = requestAnimationFrame(resize)
 })
 reduced.addEventListener('change', () => {
-  interrupt()
+  stopFlight()
   play(false)
   resize()
 })

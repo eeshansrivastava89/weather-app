@@ -368,11 +368,6 @@ dd {
   box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent);
   transform: scale(1.09);
 }
-#story.placing-rim #stops,
-#story.in-transit #stops,
-.plate.travelling #stops {
-  visibility: hidden;
-}
 @media (hover:hover) {
   #stops button:hover svg {
     transform:scale(1.16);
@@ -380,13 +375,6 @@ dd {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Grow the symbols, leaving each button anchored to its date. */
-  @keyframes place-marker {
-    from { opacity: 0; scale: .65; }
-  }
-  #story:not(.placing-rim):not(.in-transit) #stops svg {
-    animation: place-marker 300ms var(--out);
-  }
   #stops svg {
     transition: transform 220ms var(--out), background 160ms, box-shadow 160ms;
   }
@@ -1481,9 +1469,6 @@ html:has(#gallery[open]) { overflow: hidden; }
 .globe {
   border-radius:50%;
 }
-.plate.travelling #hub {
-  opacity:0;
-}
 #insight:empty::before {
   content: "\00a0";
 }
@@ -1602,26 +1587,6 @@ html:has(#gallery[open]) { overflow: hidden; }
     from { opacity: 0; transform: translateX(var(--offset, -5cqw)); }
   }
 }
-#story.in-transit #insight {
-  overflow:hidden;
-  white-space:nowrap;
-  text-overflow:ellipsis;
-  font-weight:500;
-  color:var(--accent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .plate #plot, .plate #hub {
-    transition:transform 420ms var(--out),opacity 370ms var(--out);
-  }
-  .plate.travelling #plot {
-    transform:scale(.91);
-    opacity:0;
-  }
-  .plate.travelling #hub {
-    transform:scale(.91);
-  }
-}
-
 /* Clearance for the outside markers on the north and south ticks. */
 @media (max-width: 599px), (max-width: 760px) and (min-height: 481px) {
   #story #instrument { padding-top: 23px; }
@@ -1631,4 +1596,140 @@ html:has(#gallery[open]) { overflow: hidden; }
 @media (min-width: 761px), (min-width: 600px) and (max-height: 480px) {
   #story #instrument { padding-top: max(25px, 2.5vh); }
   #story figcaption { margin-top: 28px; }
+}
+
+/* One little enamel clock while the city's layers come together. */
+#arrival {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(16px, 4svh, 44px);
+  padding: 16px;
+  background: radial-gradient(ellipse at 50% 35%, var(--paper) 25%, var(--alt));
+  text-align: center;
+  overflow: auto;
+}
+html:has(#arrival:not([hidden])) { overflow: hidden; }
+#arrivalFace {
+  position: relative;
+  width: min(60vw, 33svh, 280px);
+  aspect-ratio: 1;
+  color: var(--soft);
+}
+#arrivalFace svg { width: 100%; display: block; }
+#travelFace { position: absolute; inset: 9.7%; }
+#invitation, #progress {
+  display: grid;
+  place-content: center;
+  min-height: 3.3em;
+  line-height: 1.06;
+  font-size: min(10.4vw,7.25svh,72px);
+  letter-spacing: -.056em;
+}
+#invitation em {
+  font: italic 1.05em/1.15 Georgia, serif;
+  color: var(--accent);
+  letter-spacing: -.046em;
+}
+#arrivalCity { font-weight: 500; overflow-wrap: anywhere; }
+#arrivalNote {
+  margin-top: 13px;
+  font: italic clamp(18px,4.4vw,26px)/1.25 Georgia, serif;
+  letter-spacing: -.02em;
+  color: var(--accent);
+}
+#skipIntro, #changeCity {
+  min-height: 44px;
+  color: var(--soft);
+  font-size: 14px;
+  padding-inline: 14px;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  text-decoration-color: var(--rule);
+}
+#demo { min-height: 44px; font-size: 15px; font-weight: 500; }
+#demo:hover, #exitGuide:hover, #skipIntro:hover, #changeCity:hover { color: var(--accent); }
+#guide:not([hidden]) + #transport { display: none; }
+#guide {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 8px;
+  padding: 7px 4px 7px 18px;
+  margin: auto;
+  width: min(410px, 96vw);
+  border-radius: 34px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 4px 22px #291d1620;
+  font-size: 15px;
+  line-height: 1.2;
+}
+#guide div { flex: 1; }
+#step { display:block; font: 11px/1.5 var(--mono); color: var(--accent); }
+#advance {
+  font-weight: 500;
+  min-height: 44px;
+  padding-inline: 15px;
+  white-space: nowrap;
+  border-radius: 28px;
+  background: var(--ink);
+  color: var(--paper);
+}
+#exitGuide { font-size: 24px; width: 42px; height: 44px; }
+#stops .demo-pin svg { outline: 3px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 760px) {
+  #guide {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(94vw, 390px);
+    gap: 2px;
+    font-size: 14px;
+    bottom: 3px;
+  }
+  #advance { padding-inline: 12px; }
+  #demo { font-size: 13px; min-width: 44px; }
+  #showArt { margin-left: 0; }
+}
+@media (max-width: 390px) {
+  .brand img {display:none}
+  .prefs {gap: 2px}
+}
+@media (max-width: 340px) {
+  .brand {font-size: 15px}
+  #guide {font-size: 13px; padding-left: 13px;}
+}
+@media (prefers-reduced-motion: no-preference) {
+  .orbit { transform-origin: center; animation: clock-orbit 5s linear infinite; }
+  .rise { animation: daybreak 5s ease-in-out infinite alternate; }
+  #invitation > *, #progress strong { animation: invitation .75s var(--out) backwards; }
+  #invitation span + span { animation-delay: .56s; }
+  #invitation em { animation-delay: 1.13s; }
+  #arrivalNote { animation: invitation .6s var(--out) .22s backwards; }
+  #stops .demo-pin svg { animation: pin-pulse 1.4s ease-in-out infinite alternate; }
+}
+@keyframes clock-orbit { to { transform: rotate(360deg); } }
+@keyframes daybreak { from {transform:translateY(36px)} to {transform:translateY(-26px)} }
+@keyframes invitation { from {opacity:0; transform:translateY(15px)} }
+@keyframes pin-pulse { to {outline-offset: 9px;outline-color: transparent} }
+@media (min-width: 600px) and (max-height: 480px) {
+  #guide {
+    position: fixed;
+    bottom: 12px;
+    left: 3vw;
+    transform: none;
+    width: min(43vw, 410px);
+    font-size: 13px;
+    gap: 0;
+    padding: 4px 2px 4px 12px;
+  }
+  #advance { padding-inline: 9px; }
+  #story:has(#guide:not([hidden])) #insight { visibility: hidden; }
 }

@@ -27,6 +27,47 @@
     <script type="module" src="clock/app.mjs"></script>
   </head>
   <body>
+    <section id="arrival" class="ph-no-capture" aria-label="Loading Weather Clock">
+      <div id="arrivalFace" aria-hidden="true">
+        <svg viewBox="0 0 240 240" fill="none">
+          <defs>
+            <clipPath id="window"><circle cx="120" cy="120" r="96"/></clipPath>
+            <linearGradient id="dawn" x2="0" y2="1">
+              <stop stop-color="#283947"/><stop offset=".43" stop-color="#d58768"/>
+              <stop offset=".72" stop-color="#ffd798"/>
+            </linearGradient>
+          </defs>
+          <g clip-path="url(#window)">
+            <path fill="url(#dawn)" d="M0 0h240v240H0z"/>
+            <circle class="rise" cx="120" cy="98" r="30" fill="#fff1cc"/>
+            <path d="M30 92h46m-24 6h50m46-20h53m-74 6h47" stroke="#ffdcb1" stroke-opacity=".62" stroke-width="2"/>
+            <path fill="#a96955" d="M2 175l60-66 16 13 12-6 34 24 42-36 8 3 26-19 40 42v110H2z"/>
+            <path fill="#ffddae" d="M155 114l11-10 8 3 26-19-8 15-9 1-9 9-10-4zM49 124l13-15 16 13-12-3-4 3-3-5z"/>
+            <path fill="#414652" d="M0 105l42 9 37 24 36 8 68-22 28-15 29 20v106H0z"/>
+            <path fill="#6c8386" d="M0 151h240v89H0z"/>
+            <path stroke="#ffd399" stroke-width="2" d="M92 156h48m-37 5h48m-68 5h49m-21 6h28m-41 6h31m-20 7h43m-46 6h18"/>
+            <path fill="#1c3441" d="M0 135l52 17 39 17-53-1 87 29 75-36 40-6v85H0z"/>
+          </g>
+          <circle cx="120" cy="120" r="105" stroke="currentColor" stroke-width="5" pathLength="120" stroke-dasharray=".22 1.78"/>
+          <circle cx="120" cy="120" r="108" stroke="currentColor" stroke-width="11" pathLength="120" stroke-dasharray=".38 9.62"/>
+          <g class="orbit">
+            <path d="M120 120V16" stroke="#fff0cf" stroke-width="1.5"/>
+            <circle cx="120" cy="120" r="4" fill="#fff0cf"/>
+            <path d="M113 2h14l-7 14z" fill="#ff764b"/>
+          </g>
+        </svg>
+        <div id="travelFace"></div>
+      </div>
+      <div id="invitation" hidden>
+        <span>What’s it like</span><span>to live in a city</span><em>for a whole year?</em>
+      </div>
+      <div id="progress" role="status" hidden>
+        <strong id="arrivalCity"></strong>
+        <span id="arrivalNote"></span>
+      </div>
+      <button id="skipIntro" hidden>Skip intro →</button>
+      <button id="changeCity" hidden>Change city</button>
+    </section>
     <header>
       <div class="wrap bar">
         <div class="brand">
@@ -43,6 +84,7 @@
           </div>
         </div>
         <div class="prefs">
+          <button id="demo" title="Take a guided tour in Seattle">Demo</button>
           <button id="units" aria-label="Change temperature unit"><span>°F</span> / <span>°C</span></button>
           <button id="theme" aria-label="Switch color theme">
             <svg
@@ -123,6 +165,11 @@
             <div id="stops" role="group" aria-label="Replay highlights" hidden></div>
           </div>
           <figcaption>
+            <div id="guide" hidden>
+              <div aria-live="polite"><small id="step"></small><span id="tip"></span></div>
+              <button id="advance"></button>
+              <button id="exitGuide" aria-label="Exit demo">×</button>
+            </div>
             <div id="transport">
               <button id="prev" aria-label="Previous day">
                 <svg viewBox="0 0 24 24" width="20" height="20">

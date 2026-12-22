@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { emerge } from '../seasons/studio.mjs'
 import { route, coast } from './globe.mjs'
-import { landscapeMs, assemblyMs, lastPlace, remember } from './journey.mjs'
+import { lastPlace, remember } from './journey.mjs'
 
 const place = (latitude, longitude) => ({ latitude, longitude })
 const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0)
@@ -34,10 +34,6 @@ test('land rings are complete and closed after packing', () => {
   const rings = coast(Uint8Array.from(readFileSync(new URL('./land.bin', import.meta.url))).buffer)
   assert.ok(rings.length >= 127)
   for (const ring of rings) assert.deepEqual(ring[0], ring.at(-1))
-})
-test('the dial finishes assembling after the landscape', () => {
-  assert.equal(landscapeMs, 2600)
-  assert.equal(assemblyMs, 3200)
 })
 test('delayed elements grow, gently overshoot and settle on the mapped point', () => {
   assert.equal(emerge(0.2, 0.3, 0.6), 0)
