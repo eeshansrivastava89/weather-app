@@ -1,0 +1,63 @@
+// Fixed evaluation points, never camera overrides. A watch target can be a
+// pre-existing portrait key or a Wikidata ID. Freeze before comparing builds.
+export const panel = [
+  ['dubai', 'Dubai', 'AE', 25.07725, 55.30927, 'burj'],
+  ['sydney', 'Sydney', 'AU', -33.86785, 151.20732, 45178],
+  ['chicago', 'Chicago', 'US', 41.85003, -87.65005, 29294],
+  ['toronto', 'Toronto', 'CA', 43.65333, -79.38389, 134883],
+  ['singapore', 'Singapore', 'SG', 1.28967, 103.85007],
+  ['buenos', 'Buenos Aires', 'AR', -34.61315, -58.37723],
+  ['paris', 'Paris', 'FR', 48.85341, 2.3488, 'eiffel'],
+  ['bhopal', 'Bhopal', 'IN', 23.25469, 77.40289, 'taj'],
+  ['lucknow', 'Lucknow', 'IN', 26.83928, 80.92313, 'charbagh'],
+  ['snoqualmie', 'Snoqualmie', 'US', 47.52871, -121.82539],
+  ['interlaken', 'Interlaken', 'CH', 46.68387, 7.86638],
+  ['hallstatt', 'Hallstatt', 'AT', 47.5622, 13.6493, 14546973],
+  ['takayama', 'Takayama', 'JP', 36.14089, 137.25122],
+  ['lamu', 'Lamu', 'KE', -2.26944, 40.90222],
+  ['istanbul', 'Istanbul', 'TR', 41.01384, 28.94966, 12506],
+  ['tokyo', 'Tokyo', 'JP', 35.6895, 139.69171, 'tocho'],
+  ['amsterdam', 'Amsterdam', 'NL', 52.37403, 4.88969, 1419675],
+  ['mumbai', 'Mumbai', 'IN', 19.07283, 72.88283, 'apollo'],
+  ['seattle', 'Seattle', 'US', 47.60621, -122.33207, 'needle'],
+  ['rio', 'Rio de Janeiro', 'BR', -22.90642, -43.18223, 'corcovado'],
+  ['albuquerque', 'Albuquerque', 'US', 35.08449, -106.65114],
+  ['nyc', 'New York', 'US', 40.71427, -74.00597, 'empire'],
+  ['honolulu', 'Honolulu', 'US', 21.30694, -157.85833],
+  ['kochi', 'Kochi', 'IN', 9.93988, 76.26022],
+  ['bellevue', 'Bellevue', 'US', 47.6155, -122.2072],
+  ['cairo', 'Cairo', 'EG', 30.06263, 31.24967],
+  ['ushuaia', 'Ushuaia', 'AR', -54.81, -68.31],
+  ['queenstown', 'Queenstown', 'NZ', -45.03116, 168.6627],
+  ['banff', 'Banff', 'CA', 51.17622, -115.56982],
+  ['victoriafalls', 'Victoria Falls', 'ZW', -17.93285, 25.83066],
+  ['tromso', 'Tromsø', 'NO', 69.6489, 18.95508],
+  ['kathmandu', 'Kathmandu', 'NP', 27.70169, 85.3206],
+  ['cape', 'Cape Town', 'ZA', -33.92584, 18.42322],
+  ['cusco', 'Cusco', 'PE', -13.52264, -71.96734],
+  ['ouarzazate', 'Ouarzazate', 'MA', 30.91894, -6.89341],
+  ['luang', 'Luang Prabang', 'LA', 19.88601, 102.13503],
+].map(([key, name, country, latitude, longitude, target]) => ({
+  key,
+  name,
+  country,
+  latitude,
+  longitude,
+  target,
+}))
+
+// Separate challenge list for the ten added places. Public Wikidata locations
+// from the Wikimedia snapshot. No selection based on rank or feature class.
+// This is an audit only. These coordinates never enter the renderer.
+export const challenge = {
+  ushuaia: [6071194, 'Ushuaia Prison', -54.803806, -68.298222],
+  queenstown: [79306837, "St Peter's Church", -45.032581, 168.662389],
+  banff: [806429, 'Banff Springs Hotel', 51.164167, -115.561667],
+  victoriafalls: [7926703, 'Victoria Falls Hotel', -17.9307, 25.8426],
+  tromso: [1319441, 'Arctic Cathedral', 69.64807, 18.9874],
+  kathmandu: [5269090, 'Dharahara', 27.7006, 85.3117],
+  cape: [4817466, 'Cape Town City Hall', -33.925278, 18.423889],
+  cusco: [2942242, 'Cusco Cathedral', -13.5163, -71.9781],
+  ouarzazate: [16593169, 'Ksar of Taourirt', 30.92011, -6.89943],
+  luang: [2671118, 'Wat Xieng Thong', 19.8975, 102.143056],
+}

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { airAt, atmosphere, streetDepth, transmission } from './air.mjs'
-import { airFor, airReading, airNote, freshAir } from '../clock/air.mjs'
+import { airAt, atmosphere, atmosphereSettings, streetContrast, streetDepth, transmission } from './air.mjs'
+import { airFor, airReading, airNote, freshAir, completedAir } from '../clock/air.mjs'
 import { gzipSync } from 'node:zlib'
 import { skyline } from './terrain.mjs'
 import { airQuery, airHit, fetchAir, modelRows, nearby, reports } from '../worker/air.mjs'
@@ -363,4 +363,101 @@ test('one dated scene keeps daily totals, a dry noon, and an untouched current i
     assert.equal(day.noonCloud, undefined)
     assert.equal(day.air, null)
   }
+})
+
+test('a remote fog report stays intact while disagreement, age and terrain reduce its visual weight', () => {
+  function draw(distance, relief, elevation = 1302, age = 0, visibility = 20000) {
+    const latest = { ...report, distance, elevation, visibility: 966, codes: 'FG', at: now - age }
+    const hours = { [noon]: { ...model, visibility } }
+    return airAt({ ...series, hours, latest }, day, { time: noon }, 'UTC', now, relief)
+  }
+  const near = draw(0, 0)
+  const far = draw(19714, 0)
+  const valley = draw(19714, 1800)
+  for (const a of [near, far, valley]) {
+    assert.equal(a.visibility, 966)
+    assert.equal(a.report.visibility, 966)
+    assert.equal(a.kind, 'Fog')
+    assert.equal(a.source, 'station')
+    assert.match(airNote(a, true), /local modeled visibility of 20 km/)
+  }
+  assert.ok(near.strength > far.strength && far.strength > valley.strength)
+  assert.ok(valley.stationWeight < 0.15)
+  assert.ok(draw(19714, 0, 1410).stationWeight < far.stationWeight)
+  assert.ok(draw(19714, 0, 1302, 3600000).stationWeight < far.stationWeight)
+  assert.ok(transmission(valley, 1500) > transmission(near, 1500))
+  const same = draw(19714, 1800, 1302, 0, 966)
+  assert.equal(transmission(same, 1500), transmission(near, 1500))
+  const unknown = draw(19714, 1800, 1302, 0, null)
+  assert.equal(unknown.modelVisibility, null)
+  assert.doesNotMatch(airNote(unknown, true), /local modeled visibility/)
+  assert.ok(unknown.strength < near.strength)
+})
+
+test('dense fog keeps the nearest roofs readable while the far horizon can disappear', () => {
+  const map = { range: 3150 }
+  const fog = atmosphere({ visibility: 100, code: 45 })
+  assert.equal(streetContrast(null, map, 10), 1)
+  assert.equal(streetContrast(fog, map, 72), 1)
+  const rows = Array.from({ length: 121 }, (_, i) => streetContrast(fog, map, 72 - i))
+  assert.ok(rows.every((v, i) => v >= 0 && v <= 1 && (!i || v <= rows[i - 1])))
+  assert.ok(rows[60] >= atmosphereSettings.neighborhood)
+  assert.ok(transmission(fog, 5000) < 0.01)
+  assert.ok(streetContrast(atmosphere(model), map, 10) > streetContrast(fog, map, 10))
+})
+
+test('a failed refresh retains completed noons only, never a current hour or a different place', async (t) => {
+  const past = '2026-01-13T12:00'
+  const saved = {
+    ...series, point, fetched: new Date(now).toISOString(),
+    hours: { ...series.hours, [past]: model, '2026-01-13T11:00': model },
+  }
+  const tomorrow = now + 86400000
+  const history = completedAir(saved, point, tomorrow)
+  assert.deepEqual(history.hours, { [past]: model })
+  assert.equal(history.latest, undefined)
+  assert.equal(history.through, '2026-01-15')
+  assert.equal(history.fetched, saved.fetched)
+  assert.equal(freshAir(history, point, tomorrow), false)
+  assert.equal(completedAir(saved, { ...point, longitude: 0 }, tomorrow), null)
+  assert.equal(completedAir(saved, point, now + 7 * 86400000), null)
+  assert.equal(completedAir(saved, point, now - 1), null)
+  globalThis.document = { querySelector: () => ({ content: 'https://weather.test/v1/air' }) }
+  globalThis.location = { href: 'https://weather.test/' }
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.location
+  })
+  t.mock.method(Date, 'now', () => tomorrow)
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 502 }))
+  assert.deepEqual(await airFor(point, new AbortController().signal, saved), history)
+  assert.equal(await airFor(point, AbortSignal.abort(), saved), null)
+})
+
+test('archive transport errors pause only the affected dataset and respect explicit provider delays', async (t) => {
+  const { Dataset } = await import('../worker/index.mjs')
+  const store = new Map()
+  const controller = new Dataset({ storage: { get: (k) => store.get(k), put: (k, v) => store.set(k, v) }, waitUntil() {} }, { CACHE: { get: async () => null } })
+  let time = now
+  let calls = 0
+  t.mock.method(Date, 'now', () => time)
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.includes('air-quality')) return Response.json({})
+    calls++
+    if (calls === 1) throw new DOMException('Timed out', 'TimeoutError')
+    return Response.json({}, { status: 429, headers: { 'Retry-After': '300' } })
+  })
+  const query = airQuery('https://weather.test/v1/air?latitude=12&longitude=45')
+  const read = () => controller.serve(query, usage(), false)
+  const first = await read()
+  assert.equal(first.status, 502)
+  assert.equal(first.headers.get('Retry-After'), '120')
+  time += 119000
+  assert.equal((await read()).headers.get('Retry-After'), '1')
+  assert.equal(calls, 1)
+  time += 1000
+  const limited = await read()
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('Retry-After'), '300')
+  assert.equal(calls, 2)
 })

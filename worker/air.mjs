@@ -163,7 +163,13 @@ export async function fetchAir({ point }, previous, upstream, observe, now = Dat
     : Infinity
   const past = elapsed >= 0 ? Math.min(364, 1 + Math.floor(elapsed / 86400000)) : 364
   const query = new URLSearchParams({ ...point, timezone: 'auto', past_days: past, forecast_days: 1 })
-  const options = { redirect: 'manual', signal: AbortSignal.timeout(25000) }
+  // A cold year can take longer than a daily refresh. Give that one
+  // background transfer room to finish without repeating a full year query.
+  const options = {
+    redirect: 'manual',
+    headers: { 'Accept-Encoding': 'gzip' },
+    signal: AbortSignal.timeout(past === 364 ? 38000 : 25000),
+  }
   const weatherRequest = upstream(
     weather +
       '?hourly=visibility,relative_humidity_2m,wind_speed_10m,weather_code,boundary_layer_height,cloud_cover,precipitation&daily=temperature_2m_min,temperature_2m_mean,temperature_2m_max&' +
@@ -177,7 +183,12 @@ export async function fetchAir({ point }, previous, upstream, observe, now = Dat
       signal: AbortSignal.timeout(12000),
     },
   ).catch(() => null)
-  const doc = await weatherRequest
+  const doc = await weatherRequest.catch((error) => {
+    // Preserve a provider's explicit Retry-After. The Dataset stores
+    // this pause for the affected air key only, including transport resets.
+    if (error?.retry) throw error
+    throw { status: 502, retry: 120, reason: 'Weather archive unavailable.' }
+  })
   const timezone = doc.timezone
   if (!timezone) throw Error('Missing local time zone')
   const through = clock(timezone)(now).slice(0, 10)

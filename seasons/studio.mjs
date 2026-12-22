@@ -1,3 +1,4 @@
+import { cloudDeck } from './air.mjs'
 import { clamp } from '../clock/math.mjs'
 export const pi = Math.PI
 // A brief overshoot, then settle exactly on the projected geometry.
@@ -95,6 +96,8 @@ const rioHot = palette('6fc4bf ffc182 f35927 b98773 526274 223748 ffd79d 1e634c 
 const bombay = palette('cab09a ffd699 e66831 c08267 8b4d38 4b2b32 f6bb73 697042 a77562 ffd398')
 const monsoon = palette('688d9a c4dad1 d4b582 74969c 415661 202c3f b4987f 305f4a 3b656c 9ac4bf')
 const desert = palette('799fc4 ffbc7f f96831 b77368 985243 4b3033 ffbb71 8d753f bb6e44 f7cb71')
+const overcast = palette('798d9d d4dcdb e7e4ce 8697a1 536a79 192f40 d2cdc0 244c46 517681 b7cbd0')
+const cloudNight = palette('202736 6a6871 e7e1ca 5a6371 414958 131f2d b49578 1c3034 334a5a 9cabb4')
 const night = palette('13192d 834855 ffdd9d 6e5d77 3b3b53 101929 a07056 223a42 25394b 86635c')
 export function colors(s, dark) {
   const { city, sunlight, bloom, autumn, water, cloud, monsoon: rain } = s
@@ -114,10 +117,17 @@ export function colors(s, dark) {
     weather[7] = mix(weather[7], foliage, s.greenWeight * 0.72 * (1 - 0.85 * s.autumn))
     weather[4] = mix(weather[4], foliage, 0.15 * s.greenWeight * (1 - s.autumn))
   }
-  const [sky, horizon, sun, far, mid, ink, stone, leaf, sea, foam] =
-    dark || s.night ? blend(weather, night, s.night ? 0.94 : 0.75) : weather
+  // Pervasive cloud turns direct light into diffuse skylight. Retain the
+  // underlying season, plant signal and material hues in the land palette.
+  const deck = cloudDeck(cloud)
+  const dim = dark || s.night
+  const light = dim ? blend(weather, night, s.night ? 0.94 : 0.75) : weather
+  const canopy = dim ? cloudNight : overcast
+  const weights = [1, 1, 1, 0.86, 0.74, 0.42, 0.62, 0.32, 0.8, 0.84]
+  const [sky, horizon, sun, far, mid, ink, stone, leaf, sea, foam] = deck
+    ? light.map((col, i) => mix(col, canopy[i], deck * weights[i])) : light
   const direct =
-    s.sun && !s.night && s.sun.elevation > 0 ? (1 - 0.83 * s.cloud) * (1 - 0.8 * (s.air?.strength ?? 0)) : 0
+    s.sun && !s.night && s.sun.elevation > 0 ? (1 - deck) * (1 - 0.83 * s.cloud) * (1 - 0.8 * (s.air?.strength ?? 0)) : 0
   const right = s.sun?.right ?? 0
   const reach = direct ? 0.32 / Math.max(0.2, Math.sin((s.sun.elevation * Math.PI) / 180)) : 0
   const shadow = { x: -right * reach, y: (s.sun?.forward ?? 0) * reach * 0.24 }
@@ -132,7 +142,9 @@ export function colors(s, dark) {
     leaf,
     sea,
     foam,
-    dark: dark || s.night,
+    deck,
+    canopy,
+    dark: dim,
     darkUI: dark,
     right,
     direct,

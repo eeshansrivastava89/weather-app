@@ -1,7 +1,15 @@
-import { region, vectors, mappedCenter } from './geography.mjs'
+import {
+  districtCandidate,
+  framingSettings,
+  preferDistrict,
+  skylineAnchor,
+  needsSurvey,
+} from './district.mjs'
+import { relief } from './terrain.mjs'
+import { region, vectors, mappedCenter, surveyDistrict, geography } from './geography.mjs'
 
 // The three prints use a fixed district for composition. Weather always uses
-// the selected location. Elsewhere the selected point centers the map too.
+// the selected location. Other city views need evidence for any shift.
 const districts = {
   seattle: [47.611, -122.346, 42, 1460],
   rio: [-22.943, -43.184, 214, 1800],
@@ -72,13 +80,19 @@ export async function camera(place, city, signal, assets, get = fetch) {
   }
   const frame = framing(place, city, centers)
   const { target } = frame
-  if (!target || target.km <= 2.6) return frame
   const budget = AbortSignal.any([signal, AbortSignal.timeout(8500)])
+  if (!target) {
+    const survey = districtCandidate(place, centers)
+    if (survey) return { ...frame, survey }
+    return distantAnchor(place, city, budget, get)
+  }
+  if (target.km <= 2.6) return frame
   const profile = await profileFor(target, budget, get)
   if (hasCluster(profile)) return { ...frame, profile }
   // Some large cities are geocoded well outside their commercial core. Try
   // one independent point within the same city, bounded to one extra survey.
-  if (target.population >= 300000) {
+  if (skylineAnchor(place)) return distantAnchor(place, city, budget, get)
+  if (target.population >= framingSettings.minimumPopulation) {
     const alt = target.alternate ?? (await mappedCenter(target, budget, get))
     if (alt) {
       const row = [target.name, ...alt, target.population]
@@ -91,6 +105,58 @@ export async function camera(place, city, signal, assets, get = fetch) {
     }
   }
   return { city, point: place }
+}
+
+// Neighborhoods retain their own ground plane. Aim past the tower so its
+// surrounding blocks and the portrait agree on the same off-center bearing.
+async function distantAnchor(place, city, signal, get) {
+  const site = skylineAnchor(place)
+  const local = { city, point: place }
+  if (!site) return local
+  const target = offset(place, [site.name, site.latitude, site.longitude])
+  const profile = (await profileFor(target, signal, get)).filter((t) => Math.hypot(t.x, t.y) > 100)
+  if (!hasCluster(profile)) return local
+  target.anchor = true
+  return {
+    ...local,
+    target,
+    profile,
+    bearing: (target.bearing + 48 * framingSettings.landmarkOffset) % 360,
+    range: 1250,
+  }
+}
+
+// Survey at most one other district. A failed lookup must leave all
+// layers at the original point, never a mixture of two different views.
+export async function districtView(place, local, survey, signal, pixels, get, layers) {
+  signal.throwIfAborted()
+  if (!needsSurvey(local)) return
+  const budget = AbortSignal.any([signal, AbortSignal.timeout(framingSettings.surveyMs)])
+  let point = survey.point
+  if (!point) {
+    const alt = survey.alternate ?? (await mappedCenter({ ...place, name: survey.name }, budget, get))
+    if (!alt) return
+    const delta = offset(place, [survey.name, ...alt]).km
+    if (delta < 1.6 || delta > 12 || Math.abs(alt[0]) >= 85) return
+    point = { latitude: alt[0], longitude: alt[1] }
+  }
+  const other = await surveyDistrict(point, budget, get, layers.tileBytes)
+  if (!other || !preferDistrict(local, other.raw)) return
+  const [raw, heights] = await Promise.all([
+    geography(point, budget, null, pixels, get, { survey: other, blocks: layers.blocks, masks: layers.masks }),
+    relief(point, budget, pixels, get, layers.terrain),
+  ])
+  budget.throwIfAborted()
+  if (!raw?.cover || !Number.isFinite(heights?.(0, 0))) return
+  const km = offset(place, [null, point.latitude, point.longitude]).km
+  const district = {
+    source: survey.anchor ? 'landmark' : survey.alternate ? 'Natural Earth' : 'OpenStreetMap',
+    anchor: survey.anchor,
+    km,
+  }
+  const frame = { point, district }
+  if (survey.anchor) Object.assign(frame, { bearing: survey.bearing, range: framingSettings.range })
+  return { raw, heights, frame }
 }
 
 async function profileFor(target, signal, get) {
@@ -140,13 +206,14 @@ function buildProfile(area, tiles) {
   }
   return profile
 }
-export function silhouette(profile, km, bearing) {
+export function silhouette(profile, km, bearing, anchor = false) {
   const cos = Math.cos(rad * bearing),
     sin = Math.sin(rad * bearing)
   const scale = 1 / (1 + km / 6)
+  const center = anchor ? 200 * (1 - framingSettings.landmarkOffset) : 200
   return profile
     .map(({ x, y, height }) => ({
-      x: 200 + (x * cos + y * sin) * 0.145 * scale,
+      x: center + (x * cos + y * sin) * 0.145 * scale,
       h: height * 0.285 * scale,
       w: Math.max(0.9, 7 * scale),
     }))

@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Weather Clock · Atlas review</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 32px 4%;
+      max-width: 1260px;
+      background: #faf6ec;
+      color: #26211d;
+      font: 16px/1.48 system-ui;
+    }
+    header,
+    nav,
+    section,
+    .row {
+      display: flex;
+      gap: 18px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    header {
+      border-bottom: 1px solid #cfc5af;
+      padding-bottom: 18px;
+      font-weight: 650;
+    }
+    a {
+      color: #973517;
+      text-underline-offset: 4px;
+    }
+    h1,
+    h2,
+    b {
+      font: normal clamp(37px, 5vw, 70px)/1.04 Georgia;
+      letter-spacing: -0.045em;
+      margin: 0.45em 0 0.2em;
+    }
+    h2 {
+      font-size: 34px;
+    }
+    small,
+    dt,
+    footer {
+      font:
+        13px/1.45 ui-monospace,
+        monospace;
+      color: #625a50;
+    }
+    p {
+      max-width: 74ch;
+    }
+    section {
+      border-block: 1px solid #cfc5af;
+      margin: 26px 0;
+      padding: 18px 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+    }
+    b {
+      font-size: 38px;
+      display: block;
+      margin: 0 0 4px;
+    }
+    select,
+    button {
+      font: inherit;
+      background: transparent;
+      color: inherit;
+      padding: 10px;
+      border: 1px solid #aaa08f;
+      border-radius: 5px;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    button {
+      min-width: 44px;
+    }
+    nav {
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    figure {
+      margin: 18px 0 8px;
+      display: grid;
+      grid-template-columns: 1fr 26%;
+      gap: 10px;
+      align-items: end;
+    }
+    img {
+      width: 100%;
+      display: block;
+    }
+    dl {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+    }
+    dd {
+      margin: 4px 0;
+      font-size: 18px;
+      font-variant-numeric: tabular-nums;
+    }
+    dl div,
+    details {
+      border-top: 1px solid #cfc5af;
+      padding-top: 12px;
+    }
+    summary {
+      cursor: pointer;
+      padding-bottom: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      font-size: 14px;
+      text-align: right;
+    }
+    th,
+    td {
+      padding: 7px 9px;
+      border-bottom: 1px solid #e5dece;
+    }
+    th:first-child,
+    td:first-child {
+      position: sticky;
+      left: 0;
+      background: #faf6ec;
+      text-align: left;
+    }
+    tr.active td {
+      background: #efe2cc;
+    }
+    td a {
+      display: block;
+    }
+    footer {
+      margin: 28px 0;
+    }
+    .row {
+      gap: 6px;
+    }
+    @media (max-width: 740px) {
+      body {
+        padding-top: 20px;
+      }
+      section,
+      dl {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      section {
+        gap: 20px 12px;
+      }
+      b {
+        font-size: 31px;
+      }
+      figure {
+        gap: 5px;
+      }
+      nav .row {
+        width: 100%;
+      }
+      nav select {
+        flex: 1;
+        min-width: 0;
+      }
+      header {
+        font-size: 14px;
+      }
+      dd {
+        font-size: 16px;
+      }
+      th,
+      td {
+        padding: 9px 6px;
+      }
+      small,
+      dt {
+        font-size: 12px;
+      }
+    }
+  </style>
+  <header>Weather Clock<span>Local study</span><a href="study.html">Blind test ↗</a></header>
+  <h1>How close is the view?</h1>
+  <p id="intro"></p>
+  <section id="stats"></section>
+  <nav id="scene">
+    <div class="row">
+      <button id="back" aria-label="Previous place">←</button
+      ><select aria-label="Place" id="place"></select
+      ><button id="next" aria-label="Next place">→</button>
+    </div>
+    <small id="position"></small>
+    <button id="compare" hidden>Show previous view</button>
+  </nav>
+  <figure>
+    <a id="wide"><img id="art" alt="Wide landscape" /></a
+    ><a id="narrow"><img id="phone" alt="Phone layout with space reserved for the clock" /></a>
+  </figure>
+  <small>Controlled daylight · Simulated weather · Select an image for full size</small>
+  <p id="previous" hidden></p>
+  <p id="note"></p>
+  <a id="blind">Start a blind test with this place</a>
+  <dl id="measure"></dl>
+  <h2>Skyline profile</h2>
+  <small
+    ><strong style="color: #a13e20">■ Mapped buildings</strong> &nbsp;
+    <strong style="color: #236072">■ JRC grid</strong> · Upper heights by strip, from left to right. Missing
+    bars mean too few samples.</small
+  >
+  <svg
+    id="profile"
+    viewBox="0 0 720 153"
+    role="img"
+    aria-label="Building height comparison in metres"
+    style="display: block; width: 100%; margin: 14px 0"
+  ></svg>
+  <details>
+    <summary>How to read the comparisons</summary>
+    <p>
+      Built area compares mapped and estimated footprint coverage with JRC’s 2020 estimate in the same square around the
+      camera. A negative gap means the map has less coverage. Time, definitions and missing footprints all
+      affect this number.
+    </p>
+    <p>
+      The height gap compares the median mapped height in a grid cell to JRC volume divided by surface. A
+      tower can dwarf its neighbors. This measures disagreement at the neighborhood scale, not survey error.
+      At least ten matched cells are required.
+    </p>
+    <p>
+      Skyline similarity ranks the 90th percentile height across 12 strips perpendicular to the view. Scores
+      range from −1 to +1. At least six strips with enough observations are required. The grid cannot resolve
+      individual towers.
+    </p>
+    <p>
+      The peak ratio compares built volume in a nearby high-volume area with the central square. It may
+      identify another town. No camera moves as a result. A dash means insufficient evidence or no qualifying
+      comparison.
+    </p>
+    <p>
+      Times measure the interval between animation frames across 14 simulated date changes at 390 × 844 and 2×
+      resolution in headless browsers on this Mac. They exclude networking. The phone image reserves space for
+      the interface.
+    </p>
+  </details>
+  <h2>Closest visual match</h2>
+  <p>
+    Compare the lower part of each view at low resolution. This highlights similar landforms and building
+    patterns. It cannot tell us which places people confuse.
+  </p>
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px">
+    <div><img id="sourceImage" alt="Selected place" /><small id="sourceName"></small></div>
+    <a href="#scene" id="neighbor"
+      ><img id="neighborImage" alt="Closest visual match" /><small id="neighborName"></small
+    ></a>
+  </div>
+  <h2>All places</h2>
+  <div class="row">
+    <label for="sort">Order by</label
+    ><select id="sort">
+      <option value="name">Place name</option>
+      <option value="gap">Largest density gap</option>
+      <option value="time">Slowest Chromium replay</option>
+      <option value="peak">Strongest nearby peak</option>
+    </select>
+  </div>
+  <div style="overflow-x: auto">
+    <table>
+      <thead>
+        <tr>
+          <th>Place</th>
+          <th>Map</th>
+          <th>JRC</th>
+          <th>Gap (pp)</th>
+          <th>Height gap</th>
+          <th>Skyline</th>
+          <th>Chromium</th>
+          <th>WebKit</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <footer>
+    Weather Clock · <a href="report.json">Results and snapshot hashes</a> · © OpenStreetMap contributors /
+    OpenMapTiles / OpenFreeMap / Overture Maps Foundation / Google Open Buildings / Microsoft ML Buildings (ODbL) · Wikimedia / Wikidata / QRank · Mapzen · ESA
+    WorldCover · JRC GHSL R2023A, modified 2020 built surface and volume grids, CC BY 4.0.
+  </footer>
+  <script>
+       const {summary:s,rows}=/*DATA*/
+       const $=id=>document.getElementById(id)
+       const fmt=(n,u='',d=1)=>Number.isFinite(n)?n.toFixed(d)+u:'—'
+       const pct=n=>fmt(n==null?null:n*100,'%')
+       $('intro').textContent=s.places+' places in '+s.countries+' countries. The first landmark check uses familiar examples. The second checks ten predefined IDs in the top four. The examples informed this iteration. Human recognition is still unmeasured.'
+       $('stats').innerHTML=[[fmt(s.densityMedianAbsPP,' pp'),'Median absolute density gap'],[fmt(s.skylineMedian,'',2),'Median skyline rank correlation · '+s.skylinePlaces+' views'],[s.visible+' / '+s.watch,'Reference portraits visible'],[s.hits+' / '+s.challenge,'Target landmark IDs selected']].map(([v,t])=>'<div><b>'+v+'</b><small>'+t+'</small></div>').join('')
+       rows.forEach((r,i)=>$('place').add(new Option(r.name+' · '+r.country,i)))
+       let before=false
+       function images(i){
+        const r=rows[i], old=before && r.previous
+        const base=(old?'previous-':'')+i
+        $('art').src=$('wide').href=base+'.jpg'
+        $('phone').src=$('narrow').href=base+'-phone.jpg'
+        $('compare').hidden=!r.previous
+        $('compare').textContent=old?'Show current view':'Show previous view'
+        const counts=old?'Previous · '+old.drawn+' outlines · '+pct(old.coverage)+' built':
+          r.drawn.toLocaleString()+' outlines · '+r.inferred+' estimated · '+pct(r.coverage)+' built'
+        $('position').textContent=(i+1)+' / '+rows.length+'  ·  '+counts
+        $('previous').textContent=old?'Previous selection · '+(old.selected.join(', ')||'None')+'. Metrics below describe the current run.':''
+        $('previous').hidden=!old
+       }
+       $('compare').onclick=()=>{before=!before;images(+$('place').value)}
+       function show(i){
+        i=(i+rows.length)%rows.length
+        $('place').value=i
+        const r=rows[i];$("blind").href="study.html#"+(i+1)
+        before=false
+        images(i)
+        const j=r.closest.j
+    $('sourceImage').src=i+'.jpg'
+    $('neighborImage').src=j+'.jpg'
+    $('neighbor').onclick=()=>show(j)
+    $('sourceName').textContent=r.name
+    $('neighborName').textContent=rows[j].name+' ↗'
+    const h=Math.max(10,Math.ceil(Math.max(...r.profile.flat())/10)*10)
+        let chart='<path d="M68 134H718 M68 14H718" stroke="#d2c5b0"/><text x="0" y="19">'+h+' m</text><text x="0" y="138">0</text>'
+        r.profile.forEach((pair,j)=>pair.forEach((v,k)=>{
+        if(v==null)return
+        const y=120*v/h
+        chart+='<rect x="'+(73+54*j+21*k)+'" y="'+(134-y)+'" width="19" height="'+y+'" fill="'+(k?'#236072':'#a13e20')+'"><title>'+fmt(v,' m')+'</title></rect>'
+        }))
+        $('profile').innerHTML=chart
+        const t=r.challenge
+        const note=t?t.label+(t.hit?' made the top four. Its anchor is '+fmt(t.anchorGap,' m')+' from the reference point.':t.inside?' was in frame but missed the top four.':' was outside the frame.'):r.watch!=null?(r.found?'The selected portrait changed '+Math.round(r.performance[0].pixels)+' CSS square pixels in the Chromium phone view.':'The reference portrait was absent.'):'No reference landmark was assigned.'
+        $('note').textContent=note+' Selected landmarks · '+(r.selected.join(', ')||'None')
+        $('measure').innerHTML=[['Built area · map / JRC',pct(r.coverage)+' / '+pct(r.density)],['Height gap · '+r.pairs+' cells',fmt(r.heightGap,' m')],['Skyline · '+r.bins+' strips',fmt(r.skyline,'',2)],['Nearby peak / center',fmt(r.peak?.ratio,'×')],['Frame · Chromium',fmt(r.performance[0].frame,' ms')],['Frame · WebKit',fmt(r.performance[1].frame,' ms')]].map(([t,v])=>'<div><dt>'+t+'</dt><dd>'+v+'</dd></div>').join('')
+        for(const tr of $('rows').children)tr.classList.toggle('active',tr.dataset.id==i)
+       }
+       function list(){
+        const col=$('sort').value
+        const value=r=>col==='peak'?(r.peak?.ratio??-1):col==='time'?r.performance[0].frame:Math.abs(r.difference)
+        $('rows').replaceChildren()
+        for(const r of rows.slice().sort((a,b)=>col==='name'?a.name.localeCompare(b.name):value(b)-value(a))){
+         const tr=$('rows').insertRow(),i=rows.indexOf(r)
+         tr.dataset.id=i
+         const a=document.createElement('a')
+         a.href='#scene';a.textContent=r.name;a.onclick=()=>show(i)
+         tr.insertCell().append(a)
+         for(const item of [pct(r.coverage),pct(r.density),fmt(r.difference),fmt(r.heightGap,' m'),fmt(r.skyline,'',2),...r.performance.map(p=>fmt(p.frame,' ms'))])tr.insertCell().textContent=item
+        }
+        show(+$('place').value)
+       }
+       $('back').onclick=()=>show(+$('place').value-1)
+       $('next').onclick=()=>show(+$('place').value+1)
+       $('place').onchange=()=>show(+$('place').value)
+       $('sort').onchange=list
+       list()
+  </script>
+</html>

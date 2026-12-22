@@ -99,13 +99,7 @@ export function thumbnail(canvas, land, air) {
 
 // The PNG freezes the visible reading. The link redraws it from the
 // recipient's available history, which can change after the card is sent.
-export function openGallery(dialog, frame, style, metrics, geo) {
-  const find = (id) => dialog.querySelector('#' + id)
-  const sheet = find('sheet'),
-    status = find('artStatus'),
-    input = find('cardLink')
-  const share = find('shareCard'),
-    download = find('artAction')
+export function paintCard(frame, style, geo) {
   // Render from the same year as the dial. A shared link can select a
   // different palette or unit from the recipient's own clock.
   const clock = document.createElement('canvas')
@@ -115,6 +109,17 @@ export function openGallery(dialog, frame, style, metrics, geo) {
   const card = makePrint(frame, { ...style, clock })
   clock.width = 0
   card.classList.toggle('wide', !!style.wide)
+  return card
+}
+
+export function openGallery(dialog, frame, style, metrics, geo) {
+  const find = (id) => dialog.querySelector('#' + id)
+  const sheet = find('sheet'),
+    status = find('artStatus'),
+    input = find('cardLink')
+  const share = find('shareCard'),
+    download = find('artAction')
+  const card = paintCard(frame, style, geo)
   const url = location.href
   const title = frame.place.name.split(',')[0] + ' · ' + editionDate(frame)
   const note =

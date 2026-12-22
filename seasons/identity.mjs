@@ -1,3 +1,4 @@
+import { illustratedSites } from './profiles.mjs'
 import { portraitHeight } from './landmarks.mjs'
 import { bounds } from './buildings.mjs'
 import { horizon } from './projection.mjs'
@@ -37,7 +38,7 @@ export function visibleSites({ map, terrain, distances }) {
       scale = Math.min(1, (height / distance) ** 0.72 * 3.9)
     }
     if (x < 12 || x > 388 || y > 48) continue
-    result.push({ id, name, x, y, far, distance, scale })
+    result.push({ id, name, x, y, far, distance, scale, height })
   }
   // Two overlapping towers read as a single, inaccurate building.
   const selected = []
@@ -55,17 +56,24 @@ export function identity(scene) {
   const { map } = scene
   const saved = cache.get(map)
   if (saved && saved.terrain === scene.terrain && saved.distances === scene.distances) return saved.result
-  const sites = visibleSites(scene)
+  const sites = illustratedSites(map, visibleSites(scene))
+  // A nearby tower supplies a vertical scale for its neighbors. Preserve
+  // the legibility of low roofs and never use a distant sightline as a ruler.
+  const units = Math.min(
+    Infinity,
+    ...sites.filter((s) => !s.far && s.height).map((s) => portraitHeight(s) / s.height),
+  )
   const peaks = new Set()
   const candidates = []
   const roofs = new Float32Array(20)
   for (const obj of map.objects) {
     if (obj.kind !== 'building') continue
     const plan = map.ground.buildings[obj.index]
+    if (plan.inferred) continue
     const bin = Math.min(19, Math.max(0, Math.floor(obj.x / 20)))
     const { width, depth } = bounds(plan.rings[0])
     const area = (Math.sqrt(width * depth) * 200) / map.range
-    const height = plan.height == null ? 0 : obj.h
+    const height = plan.height == null && !plan.detail?.height ? 0 : obj.h
     roofs[bin] = Math.max(roofs[bin], height)
     if (height < 13 && area < 7) continue
     candidates.push({ obj, bin, height, area: Math.min(26, area) * (plan.rings.length > 1 ? 1.6 : 1) })
@@ -75,6 +83,31 @@ export function identity(scene) {
     c.score = c.area + c.height + Math.max(0, c.height - neighbors)
   }
   const anchors = [...sites]
+  const accents = new Map()
+  // Apply the existing focal treatment only to verified, retained roofs.
+  // A mapped point without a footprint never creates a building.
+  for (const item of map.landmarks || []) {
+    if (item.index == null) continue
+    const roof = map.objects.find((obj) => obj.kind === 'building' && obj.index === item.index)
+    if (!roof || sites.some((s) => !s.far && Math.abs(s.x - roof.x) < 7 && Math.abs(s.y - roof.y) < 2.5)) continue
+    const plan = map.ground.buildings[item.index]
+    if (!plan || plan.inferred) continue
+    // Give a small mapped landmark room to read when no nearby portrait
+    // leads the scene. Scale the whole drawing around its survey anchor.
+    // Never separate a raised part from the building that supports it.
+    if (
+      accents.size < 2 && !sites.some((s) => !s.far) && !plan.base && roof.order == null &&
+      !anchors.some((a) => Math.abs(a.x - roof.x) < 52) &&
+      !map.objects.some((obj) => obj.order === roof.y)
+    ) {
+      const { width, depth } = bounds(plan.rings[0])
+      const span = Math.max(5, Math.hypot(width, depth) * 200 / map.range)
+      const scale = Math.min(3.6, 44 / span, 39 / Math.max(3, roof.h), 2 * Math.min(roof.x, 400 - roof.x) / span)
+      if (scale >= 1.25) accents.set(roof, scale)
+    }
+    peaks.add(roof)
+    anchors.push(roof)
+  }
   for (const { obj } of candidates.sort((a, b) => b.score - a.score)) {
     if (anchors.some((a) => Math.abs(a.x - obj.x) < 28)) continue
     peaks.add(obj)
@@ -82,7 +115,7 @@ export function identity(scene) {
     if (peaks.size === 7) break
   }
   let skyline = 0
-  for (const peak of peaks) skyline = Math.max(skyline, peak.h - peak.y)
+  for (const peak of peaks) skyline = Math.max(skyline, peak.h * (accents.get(peak) || 1) - peak.y)
   for (const site of sites) skyline = Math.max(skyline, portraitHeight(site) - site.y)
   const reflections = bankLight(map)
   const replaced = new Set()
@@ -90,11 +123,12 @@ export function identity(scene) {
     for (const obj of map.objects) {
       if (
         obj.kind === 'building' &&
-        sites.some((site) => !site.far && Math.abs(site.x - obj.x) < 7 && Math.abs(site.y - obj.y) < 2.5)
+        sites.some((site) => (site.index != null && site.index === obj.index) ||
+          (!site.qid && !site.far && Math.abs(site.x - obj.x) < 7 && Math.abs(site.y - obj.y) < 2.5))
       )
         replaced.add(obj)
     }
-  const result = { sites, peaks, skyline, reflections, replaced }
+  const result = { sites, peaks, accents, skyline, reflections, replaced, units }
   cache.set(map, { result, terrain: scene.terrain, distances: scene.distances })
   return result
 }

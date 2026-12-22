@@ -302,3 +302,48 @@ test('NASA throttling pauses queued cities and persists across coordinator resta
   t.mock.method(Date, 'now', () => now + 121000)
   assert.ok((await restored.run(() => ({ body: null, end: '2026-01-01' }))).ok)
 })
+
+test('a short shared outage keeps recent days interactive and recovers only the missing archive', async (t) => {
+  browser(t)
+  let attempts = 0, readings = 0
+  const recovered = Promise.withResolvers()
+  const seen = []
+  const { body } = await fetchPower(query, async (u) => samplePower(u))
+  t.mock.method(globalThis, 'fetch', async (u) => {
+    if (String(u).startsWith(base)) {
+      if (!attempts++) return new Response(null, { status: 503, headers: { 'Retry-After': '1' } })
+      return recovered.promise
+    }
+    readings++
+    return live('UTC', 12)
+  })
+  const shown = Promise.withResolvers()
+  const result = climate(query.point, new AbortController().signal, null, (d) => {
+    seen.push(d.days.length)
+    shown.resolve()
+  })
+  await shown.promise
+  assert.deepEqual(seen, [91])
+  assert.equal(attempts, 1)
+  recovered.resolve(new Response(body))
+  assert.equal((await result).days.length, 365)
+  assert.equal(attempts, 2)
+  assert.equal(readings, 1)
+})
+
+test('a failed retry settles the same preview and an aborted switch cancels the wait', async (t) => {
+  browser(t)
+  let attempts = 0
+  t.mock.method(globalThis, 'fetch', async (u) => {
+    if (!String(u).startsWith(base)) return live('UTC', 12)
+    attempts++
+    return new Response(null, { status: 502 })
+  })
+  let preview
+  const result = await climate(query.point, new AbortController().signal, null, (d) => { preview = d })
+  assert.equal(attempts, 2)
+  assert.equal(result.days, preview.days)
+  const controller = new AbortController()
+  await assert.rejects(climate(query.point, controller.signal, null, () => controller.abort()), { name: 'AbortError' })
+  assert.equal(attempts, 3)
+})

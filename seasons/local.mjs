@@ -84,13 +84,58 @@ export async function saveView({ place, weather, older, view, loaded }) {
   } catch {} // Storage can be unavailable or full.
 }
 
+// A failed build can still provide verified inputs. Keys are used only for
+// exact lookups by the usual sampler, never as URLs to request.
+async function repairLayers(response, place, signal) {
+  const reader = response.body.pipeThrough(new DecompressionStream('gzip')).getReader()
+  const chunks = []
+  let size = 0
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > 8 * 1024 * 1024 + 16384 || signal.aborted) {
+      await reader.cancel()
+      return
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
+  const end = bytes.indexOf(10)
+  if (end < 0 || end > 16384) return
+  const { point, version, entries, cooldowns = [] } = JSON.parse(new TextDecoder().decode(bytes.subarray(0, end)))
+  if (point.latitude !== place.latitude || point.longitude !== place.longitude || version !== mapVersion(place)) return
+  const layers = { masks: new Map(), terrain: new Map(), blocks: new Map(), tileBytes: new Map() }
+  let pos = end + 1
+  for (const [kind, id, n] of entries) {
+    if (!Object.hasOwn(layers, kind) || !Number.isInteger(n) || n <= 0 || pos + n > bytes.length) return
+    if (kind === 'blocks') {
+      if (n !== 512 * 512 * 4 || !Number.isInteger(id)) return
+      layers.blocks.set(id, new DataView(bytes.buffer, pos, n))
+    } else {
+      if (typeof id !== 'string' || (kind !== 'tileBytes' && n !== 512 * 512)) return
+      layers[kind].set(id, bytes.subarray(pos, pos + n))
+    }
+    pos += n
+  }
+  if (pos !== bytes.length) return
+  layers.cooldowns = new Set(cooldowns)
+  return layers
+}
+
 // Unconfigured local files use the direct path.
-export async function sharedView(place, signal) {
+export async function sharedView(place, signal, resume) {
   signal.throwIfAborted()
   const api = endpoint('landscape')
   if (!api || Math.abs(place.latitude) > 85) return null
   try {
     const response = await sharedRequest(api, place, signal, 14000)
+    if (resume && response.status === 502 && response.headers.get('content-type') === 'application/gzip') {
+      const layers = await repairLayers(response, place, signal)
+      signal.throwIfAborted()
+      if (layers) resume(layers)
+      return null
+    }
     const { point, view } = await (await unpack(response)).json()
     signal.throwIfAborted()
     const age = Date.now() - view.mapped

@@ -8,7 +8,8 @@ const width = 432002,
   height = 213822,
   side = 512
 const columns = Math.ceil(width / side)
-const indexStart = 4416
+export const indexStart = 4416
+export const indexCount = columns * Math.ceil(height / side)
 const cellX = 0.0008333333300325358,
   cellY = 0.0008333333299793211
 const left = -180.00041593133002,
@@ -64,7 +65,7 @@ async function decode(block) {
 
 // Samples are local east/south metres. Averages are never evidence of an
 // individual tower. Limit the survey to a neighborhood around the map origin.
-export async function heightGrid({ latitude, longitude }, parent, get = fetch) {
+export async function heightGrid({ latitude, longitude }, parent, get = fetch, blocks = new Map()) {
   const signal = AbortSignal.any([parent, AbortSignal.timeout(9000)])
   const east = 111320 * Math.cos((latitude * Math.PI) / 180)
   const column = (x) => Math.floor((((longitude + x / east + 540) % 360) - 180 - left) / cellX)
@@ -73,12 +74,16 @@ export async function heightGrid({ latitude, longitude }, parent, get = fetch) {
   const radius = Math.min(3500, 0.18 * east)
   const ids = new Set()
   for (const x of [-radius, 0, radius]) for (const y of [-3500, 3500]) ids.add(id(column(x), row(y)))
-  const blocks = new Map()
   try {
+    for (const key of ids) if (blocks.has(key)) ids.delete(key)
     // BigTIFF offsets are uint64. Adjacent data blocks are separated by
     // a four-byte GDAL trailer and the following block's four-byte leader.
-    const first = Math.min(...ids)
-    const index = await bytes(indexStart + first * 8, indexStart + Math.max(...ids) * 8 + 15, signal, get)
+    let first = 0
+    let index = ids.size && await blocks.directory?.(signal)
+    if (ids.size && !index) {
+      first = Math.min(...ids)
+      index = await bytes(indexStart + first * 8, indexStart + Math.max(...ids) * 8 + 15, signal, get)
+    }
     await Promise.all(
       [...ids].map(async (key) => {
         const offset = (key - first) * 8

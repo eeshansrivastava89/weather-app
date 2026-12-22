@@ -23,7 +23,7 @@ function clip(points, axis, limit, sign) {
   return out
 }
 
-export function addBuildings(output, area, tile, props, paths, extent) {
+export function addBuildings(output, area, tile, props, paths, extent, fid) {
   if (props.hide_3d || props.location === 'underground') return
   const scale = area.metres / extent
   const east = ((tile % 2) - area.x) * area.metres
@@ -50,6 +50,7 @@ export function addBuildings(output, area, tile, props, paths, extent) {
     const size = signedArea(ring)
     if (exterior && size >= 8) {
       building = { rings: [ring], height, base }
+      if (Number.isSafeInteger(fid) && fid > 0) building.osm = fid
       if (/^#[\da-f]{6}$/i.test(props.colour)) building.color = props.colour
       output.push(building)
     } else if (!exterior && size < -1) building.rings.push(ring)
@@ -74,6 +75,11 @@ export function bounds(ring) {
 // limits the influence of a neighbourhood estimate on any one outline.
 export function rise({ height, nearby }) {
   return height != null ? Math.min(123, 0.86 * height ** 0.86) : nearby ? 0.68 * Math.min(nearby, 24) : 3
+}
+
+// Apply the same monotone curve to the top and base of every tower part.
+export function scaledRise(height, projected, units) {
+  return height > 0 ? Math.min(projected, 6 + height * units) : projected
 }
 
 // Orthographic roof coordinates are relative to the projected center.

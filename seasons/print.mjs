@@ -54,17 +54,72 @@ export function skyPosition(w, h, phone, bounds, base, s) {
   return { x, y: floor - radius * (1 + 0.85 * elevation), radius }
 }
 
-function sky(g, p, s, w, h, base, disc, assembly) {
+// Long washes of ink under a continuous canopy. Cloud cover controls
+// opacity, not an inferred cloud altitude. Leave the reading area quiet.
+function stratus({ c, grad }, p, s, w, base, assembly) {
+  c.save()
+  const silver = p.dark ? '#87919e' : '#c9d7da'
+  for (let i = 0; i < 8; i++) {
+    const r = random(s.seed + 550 + 101 * i)
+    const y = base * (0.41 + 0.064 * i)
+    const swell = base * (0.018 + r() * 0.047)
+    const move = (1 - emerge(assembly, i * 0.025, 0.72)) * w * (i % 2 ? 0.25 : -0.25)
+    const tone = i % 3 === 1 ? silver : mix(p.canopy[0], p.canopy[5], 0.18 + r() * 0.36)
+    c.globalAlpha = p.deck * (0.11 + r() * 0.25) * (1 - i * 0.045)
+    c.fillStyle = grad(y - 3 * swell, y + swell, tone + '00', tone + '68', tone)
+    c.beginPath()
+    let x = -0.28 * w + move
+    c.moveTo(x, y - 3 * swell)
+    c.lineTo(x, y)
+    while (x < w) {
+      const dx = w * (0.09 + 0.27 * r())
+      const z = y + swell * (r() - 0.5)
+      c.bezierCurveTo(x + dx * 0.26, z + r() * swell, x + dx * 0.71, z, x + dx, z)
+      x += dx
+    }
+    c.lineTo(x, y - 3 * swell)
+    c.fill()
+  }
+  c.restore()
+}
+
+// One transparent strip per clock, at the canvas pixel ratio. Only its
+// opacity varies with cloud cover. Opening frames still move each layer.
+function canopy(g, p, s, w, base, assembly, cache) {
+  if (assembly < 1 || !cache) return stratus(g, p, s, w, base, assembly)
+  const { c } = g
+  const ratio = c.getTransform().a
+  const key = [s.seed, p.dark, w, base, ratio].join('/')
+  const top = Math.floor(0.2 * base * ratio)
+  if (key !== cache.key) {
+    const layer = cache.layer ??= c.canvas.ownerDocument.createElement('canvas')
+    layer.width = c.canvas.width
+    layer.height = Math.ceil(base * ratio) - top
+    const ctx = layer.getContext('2d')
+    ctx.setTransform(ratio, 0, 0, ratio, 0, -top)
+    stratus(studio(ctx), { ...p, deck: 1 }, s, w, base, 1)
+    cache.key = key
+  }
+  c.save()
+  c.globalAlpha = p.deck
+  c.resetTransform()
+  c.drawImage(cache.layer, 0, top)
+  c.restore()
+}
+
+function sky(g, p, s, w, h, base, disc, assembly, cache) {
   const { rect, dot, grad, c } = g
   const r = random(s.seed)
   const paper = p.dark ? '#191a21' : '#faf4e8'
-  const shade = mix(p.sky, paper, s.night ? 0.1 : 0.49)
+  const shade = mix(p.sky, paper, s.night ? 0.1 : 0.49 - 0.31 * p.deck)
   const skyFill = grad(0, base, paper, mix(shade, paper, 0.7), shade, p.horizon)
   rect(0, 0, w, h, skyFill)
+  if (p.deck) canopy(g, p, s, w, base, assembly, cache)
   const { x: sunX, y, radius } = disc
   c.save()
   if (s.air) {
     const { strength, warm, moisture, aod } = s.air
+    p.mist = strength * moisture
     const cool = p.dark ? '#75788e' : '#d4dce0'
     const dust = p.dark ? '#96685a' : '#d3a16c'
     p.air = mix(mix(p.horizon, cool, 0.43 + moisture * 0.46), dust, 0.6 * warm)
@@ -78,7 +133,8 @@ function sky(g, p, s, w, h, base, disc, assembly) {
     rect(0, 0, w, base, halo)
     c.globalAlpha = (0.98 - s.cloud * 0.65) * Math.exp(-Math.min(2, aod ?? 0) * 0.65) * (1 - 0.4 * strength)
   } else c.globalAlpha = 0.98 - s.cloud * 0.65
-  if (s.night) {
+  c.globalAlpha *= (1 - p.deck) * (1 - 0.68 * (p.mist ?? 0))
+  if (s.night && p.deck < 1) {
     const stars = random(s.seed + 91)
     for (let i = 0; i < 110; i++) dot(w * stars(), stars() * base, 0.7, 0.7, '#fff8e1')
   }
@@ -91,7 +147,7 @@ function sky(g, p, s, w, h, base, disc, assembly) {
     dot(sunX, y, radius * 0.64, radius * 0.64, '#fff8df')
   } else dot(sunX, y, radius, radius, p.darkUI ? '#ffc474' : p.sun)
   c.restore()
-  c.globalAlpha = Math.sqrt(s.cloud) * (s.night ? 0.4 : 0.8)
+  c.globalAlpha = Math.sqrt(s.cloud) * (s.night ? 0.4 : 0.8) * (1 - 0.85 * p.deck)
   for (let i = 0; i < 65 && s.cloud > 0; i++) {
     const drift = 1 - emerge(assembly, (i % 5) * 0.05, 0.76)
     const x = r() * w + (i % 2 ? -1 : 1) * w * 0.52 * drift,
@@ -99,7 +155,7 @@ function sky(g, p, s, w, h, base, disc, assembly) {
     rect(x - w * 0.17, z, w * (0.04 + r() * 0.33), r() * 3.5, (i % 2 ? p.horizon : paper) + '57')
   }
   // Flat bottomed banks, with the leading edge lit by the low sun.
-  for (let i = 0; i < 12 && s.cloud > 0; i++) {
+  for (let i = 0; i < 12 && s.cloud > 0 && p.deck < 1; i++) {
     const drift = 1 - emerge(assembly, (i % 5) * 0.05, 0.76)
     const x = r() * w + (i % 2 ? -1 : 1) * w * 0.52 * drift,
       cy = (0.48 + r() * 0.46) * base
@@ -108,7 +164,7 @@ function sky(g, p, s, w, h, base, disc, assembly) {
       Math.min(1, Math.max(0, s.cloud * 12 - i)) *
       (0.15 + s.cloud * 0.57) *
       (s.night ? 0.58 : 1) *
-      (1 - 0.55 * (s.air?.strength ?? 0))
+      (1 - 0.55 * (s.air?.strength ?? 0)) * (1 - 0.94 * p.deck)
     const k = h * (0.012 + 0.026 * s.cloud)
     for (let j = 0; j < 14; j++) {
       const dx = (j - 7) * k * 0.88
@@ -130,7 +186,7 @@ function currents(g, p, s, span, skyHeight, t) {
       : s.cloud * s.dayRain
   const drift = s.air?.wind != null ? 1 + Math.min(6, s.air.wind / 6) : 2 + s.wind * 4
   // High wind streaks wrap beyond the frame, even over dry inland views.
-  c.globalAlpha = 0.29 * Math.sqrt(s.cloud) * (s.night ? 0.48 : 1)
+  c.globalAlpha = 0.29 * Math.sqrt(s.cloud) * (s.night ? 0.48 : 1) * (1 - 0.7 * p.deck)
   const cirrus = random(s.seed + 71)
   for (let j = 0; j < 14; j++) {
     const x = ((cirrus() * (span + 240) + t * drift * (1.5 + cirrus())) % (span + 240)) - 120
@@ -141,10 +197,10 @@ function currents(g, p, s, span, skyHeight, t) {
     line(x - 0.3 * width, y + 3, x + 0.88 * width, y + 3, ink, 0.6)
   }
   if (mist > 0.04) {
-    c.globalAlpha = 0.31 * mist
+    c.globalAlpha = 0.23 * mist
     for (let i = 0; i < 18; i++) {
       const x = ((r() * (span + 240) + t * drift) % (span + 240)) - 120
-      const y = -44 - r() * 82
+      const y = -25 - r() * 88
       dot(x, y, 25 + r() * 66, r() * 6 + 2, p.air ?? p.foam)
       line(x - 52, y + 8, x + 19, y + 8, p.foam, 1)
     }
@@ -206,6 +262,7 @@ function particles(g, p, s, span, base, bottom, t) {
 }
 
 export function landscape(land, air) {
+  const skyCache = {}
   const g = studio(land.getContext('2d')),
     a = studio(air.getContext('2d')),
     texture = grain(land.ownerDocument)
@@ -217,8 +274,8 @@ export function landscape(land, air) {
     h = height
     const d = ratio
     for (const { c } of [g, a]) {
-      c.canvas.width = Math.round(w * d)
-      c.canvas.height = Math.round(h * d)
+      if (c.canvas.width !== Math.round(w * d)) c.canvas.width = Math.round(w * d)
+      if (c.canvas.height !== Math.round(h * d)) c.canvas.height = Math.round(h * d)
       c.setTransform(d, 0, 0, d, 0, 0)
     }
   }
@@ -254,7 +311,7 @@ export function landscape(land, air) {
     span = w / u
     bottom = (h - base) / u
     const disc = skyPosition(w, h, phone, bounds, skyBase, s)
-    sky(g, p, s, w, h, skyBase, disc, assembly)
+    sky(g, p, s, w, h, skyBase, disc, assembly, bounds ? skyCache : null)
     const { c, rect } = g
     c.save()
     c.translate(0, base)

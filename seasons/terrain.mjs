@@ -1,11 +1,11 @@
-import { region, imagePixels, request } from './geography.mjs'
+import { region, pixelReader } from './geography.mjs'
 
 // Terrarium tiles encode metres as an unsigned fixed-point number with a bias.
 export function metres(r, g, b) {
   return r * 256 + g + b / 256 - 32768
 }
 
-export async function relief(place, signal, decode = imagePixels, get) {
+export async function relief(place, signal, pixels = pixelReader(), get, tiles = new Map()) {
   if (Math.abs(place.latitude) > 85) return null
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(12000)])
   const zoom = Math.floor(Math.log2((40075016.69 * Math.cos((place.latitude * Math.PI) / 180)) / 49000))
@@ -13,12 +13,11 @@ export async function relief(place, signal, decode = imagePixels, get) {
   const grid = new Float32Array(512 * 512)
   await Promise.all(
     area.tiles.map(async ({ path }, i) => {
-      const response = await request(
-        'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + path + '.png',
-        timeout,
-        get,
-      )
-      const data = await decode(response, 256)
+      if (!tiles.has(path)) {
+        const url = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/' + path + '.png'
+        tiles.set(path, pixels(url, 256, timeout, get))
+      }
+      const data = await tiles.get(path)
       const base = (i % 2) * 256 + Math.floor(i / 2) * 256 * 512
       for (let y = 0; y < 256; y++)
         for (let x = 0; x < 256; x++) {

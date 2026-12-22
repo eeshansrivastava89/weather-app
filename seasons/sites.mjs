@@ -8,7 +8,7 @@ const sites = [
   ['apollo', 'Gateway of India and Taj Mahal Palace', 18.92198, 72.83465],
   ['rajwada', 'Rajwada Palace', 22.71802, 75.85476],
   ['taj', 'Taj-ul-Masajid', 23.262934, 77.392802],
-  ['charbagh', 'Charbagh railway station', 26.832, 80.919],
+  ['charbagh', 'Charbagh railway station', 26.830675, 80.925291],
   ['jama', 'Jama Masjid', 28.6507, 77.2334],
   ['county', 'Salt Lake City and County Building', 40.759583, -111.886806],
   ['tocho', 'Tokyo Metropolitan Government Building', 35.68972, 139.69222, 243],
@@ -28,7 +28,7 @@ export function nearbySites({ latitude: lat, longitude: lon }) {
     if (Math.abs(north) > 18000) continue
     const east = (((longitude - lon + 540) % 360) - 180) * 111195 * Math.cos(((latitude + lat) * rad) / 2)
     const distance = Math.hypot(north, east)
-    if (distance <= 18000) nearby.push({ id, name, height, north, east, distance })
+    if (distance <= 18000) nearby.push({ id, name, latitude, longitude, height, north, east, distance })
   }
   return nearby
 }
@@ -42,7 +42,8 @@ export function focusBearing(point) {
   if (target) return (Math.atan2(target.east, target.north) / rad + 360) % 360
 }
 
-// Only affected points need fresh geography. The saved scene format is unchanged.
+// Version the camera cache independently of the portable scene format.
+export const cameraVersion = landscapeVersion + '-districts-poi-infill'
 export function mapVersion(point) {
-  return focusBearing(point) == null ? landscapeVersion : landscapeVersion + '-focus'
+  return focusBearing(point) == null ? cameraVersion : cameraVersion + '-focus'
 }

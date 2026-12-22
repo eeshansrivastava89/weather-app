@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { view } from './geography.mjs'
-import { landscapeVersion, traceGround } from './ground.mjs'
+import { traceGround } from './ground.mjs'
 import { identity, visibleSites } from './identity.mjs'
 import { portraitHeight } from './landmarks.mjs'
-import { focusBearing, mapVersion } from './sites.mjs'
+import { cameraVersion, focusBearing, mapVersion } from './sites.mjs'
 
 const pack = (id) =>
   JSON.parse(gunzipSync(readFileSync(new URL('./starter/' + id + '.bin', import.meta.url)))).view
@@ -82,14 +82,14 @@ test('camera can seek a distant anchor without overriding mountains or changing 
     const focus = focusBearing(point)
     const { bearing, range } = view(() => 50, null, focus)
     assert.equal(visibleSites({ map: camera([latitude, longitude], bearing, range) })[0].id, id)
-    assert.notEqual(mapVersion(point), landscapeVersion)
+    assert.notEqual(mapVersion(point), cameraVersion)
     const mountains = Array(24).fill(0)
     mountains[6] = 1
     assert.equal(view(() => 50, mountains, focus).bearing, 90)
   }
   for (const latitude of [-85, -20, 0, 85]) {
     const point = { latitude, longitude: 179.97 }
-    assert.equal(mapVersion(point), landscapeVersion)
+    assert.equal(mapVersion(point), cameraVersion)
     assert.equal(focusBearing(point), undefined)
   }
 })
@@ -124,4 +124,25 @@ test('reflections stay inside mapped water and stop at the first bank', () => {
     identity({ map }).reflections.map(([, y]) => y),
     [1, 3],
   )
+})
+
+test('focal treatment follows real, isolated footprints without changing the map', () => {
+  const map = camera([0, 0])
+  const plan = { rings: [[0, 0, 20, 0, 20, 10, 0, 10]], height: 7 }
+  map.objects = [40, 48, 120, 160, 200, 280, 370].map((x, index) => ({
+    x, y: index, index, kind: 'building', h: 5,
+  }))
+  map.ground.buildings = map.objects.map(() => structuredClone(plan))
+  map.ground.buildings[2].inferred = true
+  map.objects[4].order = 3 // raised part over roof 3
+  map.landmarks = map.objects.map(({ index }) => ({ index }))
+  const original = structuredClone(map)
+  const result = identity({ map })
+  assert.deepEqual([...result.accents.keys()].map((o) => o.index), [0, 5])
+  assert.ok(result.skyline > 5)
+  assert.equal(result.sites.length, 0)
+  assert.deepEqual(map, original)
+  const copy = structuredClone(map)
+  copy.landmarks = [{ match: 'coordinate', x: 40, y: 0 }]
+  assert.equal(identity({ map: copy }).accents.size, 0)
 })

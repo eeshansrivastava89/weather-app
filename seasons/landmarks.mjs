@@ -1,3 +1,4 @@
+import { profiles } from './profiles.mjs'
 import { mix, emerge } from './studio.mjs'
 function needle(g, p) {
   const { path, line, rect, dot } = g
@@ -344,8 +345,18 @@ function highrise(g, p, id) {
       line(-x, j, x, j, j < -120 ? light : p.stone, 1)
     }
   } else if (id === 'burj') {
-    line(0, 0, 0, -184, glass, 1.5)
-    for (let i = 0; i < 11; i++) block(-18 + 1.6 * i + (i % 2) * 2, -20 - i * 14, 36 - 3.15 * i, 21)
+    // Overlapping wings step down from the spire to the podium.
+    line(0, -141, 0, -184, light, 1.15)
+    for (let i = 0; i < 14; i++) {
+      const w = 24 - 1.58 * i
+      const x = -w / 2 + (i % 3 - 1) * w * 0.06
+      const y = -12 - 11 * i
+      block(x, y, w, 12)
+      rect(x + w * 0.42, y, w * 0.14, 12, p.foam + '64')
+      if (i % 3 === 0) rect(x, y + 1, w, 0.8, light)
+    }
+    line(0, -149, 0, -169, p.stone, 2.3)
+    g.dot(0, -184, 0.95, 0.95, p.dark ? '#ff8463' : glass)
   } else {
     block(-22, -32, 44, 32, true)
     block(-15, -96, 30, 64, true)
@@ -372,6 +383,7 @@ function corcovado(g, p) {
 
 // Natural height, desired print height and drawing function, in print units.
 const portraits = {
+  ...Object.fromEntries(Object.entries(profiles).map(([id, [natural, h, , draw]]) => [id, [natural, h, draw]])),
   needle: [143, 155, needle],
   corcovado: [134, 134, corcovado],
   apollo: [92, 94, apollo],
@@ -398,7 +410,11 @@ export function landmark(g, p, site, aspect, headroom, assembly) {
   const lift = emerge(assembly, site.far ? 0.12 : side < 0 ? 0.38 : 0.29, 0.6)
   if (!lift) return
   const room = headroom == null ? Infinity : Math.max(48, headroom + y + (Math.abs(x - 200) / 200) ** 2 * 80)
-  const k = Math.min(portraitHeight(site), room) / natural
+  // A narrow phone projects fewer horizontal print units. Keep the
+  // building anchored and fit both eaves inside the frame.
+  const profile = profiles[id]
+  const edge = profile ? 2 * Math.min(x - 2, 398 - x) * aspect * profile[1] / profile[2] : Infinity
+  const k = Math.min(portraitHeight(site), room, edge) / natural
   g.at(x + side * 42 * (1 - lift), y, k * lift, () => {
     g.c.scale(1 / aspect, 1)
     if (!site.far) g.dot(0, 0, Math.min(51, natural * 0.34), 2.4, p.ink + '65')

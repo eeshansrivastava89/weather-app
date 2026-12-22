@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Weather Clock · Recognition study</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      padding: 3vw 4%;
+      max-width: 990px;
+      background: #faf6ec;
+      color: #29231e;
+      font: 16px/1.5 system-ui;
+    }
+    header,
+    nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid #d4c8b6;
+      padding: 12px 0;
+      font-weight: 650;
+    }
+    h1 {
+      font: normal clamp(33px, 5vw, 61px)/1.04 Georgia;
+      letter-spacing: -0.04em;
+      margin: 24px 0 16px;
+    }
+    img {
+      width: 100%;
+      display: block;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      min-height: 46px;
+      border: 1px solid #ab9d86;
+      border-radius: 6px;
+      background: transparent;
+      color: inherit;
+      padding: 10px 12px;
+      max-width: 100%;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 550;
+    }
+    input {
+      flex: 1;
+      min-width: 125px;
+    }
+    button.primary {
+      background: #a53819;
+      border-color: #a53819;
+      color: #fff;
+    }
+    label {
+      display: block;
+      margin: 18px 0 6px;
+      font-weight: 550;
+    }
+    small {
+      display: block;
+      color: #665c50;
+      margin: 12px 0;
+    }
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-top: 1px solid #d4c8b6;
+      margin: 22px 0;
+      padding: 18px 0;
+    }
+    #note,
+    select {
+      width: 100%;
+    }
+    #save {
+      margin-top: 18px;
+    }
+    #next {
+      margin-top: 18px;
+    }
+    form[hidden],
+    [hidden] {
+      display: none;
+    }
+    p {
+      max-width: 64ch;
+    }
+    a {
+      color: #973517;
+    }
+    @media (max-width: 500px) {
+      #answer {
+        flex-basis: 100%;
+      }
+      nav button {
+        flex: 1;
+      }
+    }
+  </style>
+  <header>Weather Clock<span id="count"></span></header>
+  <h1 id="title">Where could this be?</h1>
+  <img id="picture" alt="Unlabelled illustrated skyline" />
+  <form id="guess">
+    <label for="answer">Which city or town do you recognize?</label>
+    <nav>
+      <input
+        id="answer"
+        placeholder="Your guess"
+        maxlength="80"
+        autocomplete="off"
+        required
+        pattern=".*\S.*"
+      /><button class="primary">Reveal</button><button id="skip" type="button">Unsure</button>
+    </nav>
+    <small>Use only the landscape. Light and weather are simulated.</small>
+  </form>
+  <form hidden id="rate">
+    <p id="given"></p>
+    <label for="familiar">How well do you know this place?</label>
+    <select required id="familiar">
+      <option value="">Choose one</option>
+      <option value="resident">I live or lived here</option>
+      <option value="visited">I’ve visited</option>
+      <option value="unfamiliar">I haven’t been here</option>
+    </select>
+    <div id="rating" hidden>
+      <label for="score">How true to the place does this view feel?</label>
+      <select id="score">
+        <option value="">Choose one</option>
+        <option value="1">1 · Very different</option>
+        <option value="2">2 · A little familiar</option>
+        <option value="3">3 · Some details match</option>
+        <option value="4">4 · Mostly right</option>
+        <option value="5">5 · Immediately familiar</option>
+      </select>
+    </div>
+    <label for="note">What gave it away or felt wrong?</label
+    ><input id="note" maxlength="280" placeholder="One detail, if you like" />
+    <button id="next" class="primary">Record and continue</button>
+  </form>
+  <footer>
+    <small id="status" aria-live="polite"
+      >Responses stay in this tab. Reloading clears them. Leave out personal information.</small
+    ><button id="save" disabled>Save responses</button>
+  </footer>
+  <small
+    >© OpenStreetMap contributors / OpenMapTiles / OpenFreeMap / Overture Maps Foundation / Google Open Buildings / Microsoft ML Buildings (ODbL) · Wikimedia /
+    Wikidata / QRank · Mapzen · ESA WorldCover · JRC GHSL</small
+  >
+  <script>
+    const names=/*DATA*/
+    const $=id=>document.getElementById(id)
+    const order=names.map((_,i)=>i),answers=[]
+    for(let i=order.length-1;i>0;i--){
+     const j=Math.floor(Math.random()*(i+1))
+     ;[order[i],order[j]]=[order[j],order[i]]
+    }
+    const chosen=Number(location.hash.slice(1))
+    if(Number.isInteger(chosen)&&chosen>0&&chosen<=names.length){
+     const i=order.indexOf(chosen-1)
+     ;[order[0],order[i]]=[order[i],order[0]]
+    }
+    let guess=null
+    function load(){
+     const n=answers.length
+     $('title').textContent=n===order.length?'Thank you.':'Where could this be?'
+     $('count').textContent=n===order.length?'Finished':(n+1)+' / '+names.length
+     $('guess').hidden=$('picture').hidden=n===order.length
+     $('rate').hidden=$('rating').hidden=true
+     $('guess').reset();$('rate').reset()
+     $('score').required=false
+     if(n<order.length)$('picture').src=order[n]+'.jpg'
+     scrollTo(0,0)
+    }
+    function reveal(value){
+     guess=value
+     $('guess').hidden=true
+     $('title').textContent=names[order[answers.length]].join(' · ')
+     $('given').textContent=value?'Your guess was '+value+'.':'You selected Unsure.'
+     $('rate').hidden=false
+     scrollTo(0,0)
+    }
+    $('guess').onsubmit=e=>{e.preventDefault();reveal($('answer').value.trim())}
+    $('skip').onclick=()=>reveal(null)
+    $('familiar').onchange=()=>{
+     const ask=['resident','visited'].includes($('familiar').value)
+     $('rating').hidden=!ask;$('score').required=ask
+    }
+    $('rate').onsubmit=e=>{
+     e.preventDefault()
+     const i=order[answers.length]
+     answers.push({place:names[i][0],guess,familiarity:$('familiar').value,accuracy:$('rating').hidden?null:Number($('score').value),note:$('note').value.trim()})
+     $('status').textContent=answers.length+' recorded in this tab. Save before closing.'
+     $('save').disabled=false
+     load()
+    }
+    $('save').onclick=()=>{
+     const a=document.createElement('a')
+     a.href=URL.createObjectURL(new Blob([JSON.stringify({version:1,answers},null,2)],{type:'application/json'}))
+     a.download='recognition.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+    }
+    load()
+  </script>
+</html>

@@ -1,3 +1,4 @@
+import { addPoint } from './points.mjs'
 import { addBuildings } from './buildings.mjs'
 import { heightGrid } from './height-grid.mjs'
 import { groundPlan, addRoutes } from './ground.mjs'
@@ -82,14 +83,21 @@ export async function request(url, signal, get = fetch) {
   if (!res.ok) throw Error('Map unavailable')
   return res
 }
-async function worldCover(place, signal, decode, get) {
+export function pixelReader(decode = imagePixels) {
+  return async (url, side, signal, get) => decode(await request(url, signal, get), side)
+}
+
+async function worldCover(place, signal, pixels, get, masks) {
   const url = coverURL(place)
   if (!url) return null
-  const bytes = await decode(await request(url, signal, get), side)
+  if (masks?.has(url)) return masks.get(url)
+  const bytes = await pixels(url, side, signal, get)
   const mask = new Uint8Array(side * side)
   for (let i = 0, j = 0; i < bytes.length; i += 4, j++)
     mask[j] = classify(bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3])
-  return mask.some(Boolean) ? mask : null
+  if (!mask.some(Boolean)) return null
+  masks?.set(url, mask)
+  return mask
 }
 
 const classes = { wood: 10, grass: 30, farmland: 40, rock: 60, sand: 60, ice: 70, wetland: 90 }
@@ -116,12 +124,12 @@ const zones = new Map([
   ['university', 54],
   ['hospital', 54],
 ])
-export function raster(data, lines, building) {
+export function raster(data, lines, building, points) {
   const pixels = new Uint8Array(side * side * 4)
   const rows = Array.from({ length: side }, () => [])
   polygons(
     data,
-    (layer, props, paths, extent) => {
+    (layer, props, paths, extent, fid) => {
       const use = layer === 'landuse' || layer === 'park'
       let code = use ? (openLand.has(props.class) ? 31 : zones.get(props.class)) : classes[props.class],
         height = 0
@@ -129,7 +137,7 @@ export function raster(data, lines, building) {
         if (props.class === 'swimming_pool' || props.brunnel === 'tunnel') return
         code = props.class === 'ocean' ? 81 : 80
       } else if (layer === 'building') {
-        building?.(props, paths, extent)
+        building?.(props, paths, extent, fid)
         code = 50
         height = Math.min(255, Math.max(1, Math.round((props.render_height || 0) / 3)))
       }
@@ -173,6 +181,7 @@ export function raster(data, lines, building) {
       }
     },
     lines,
+    points,
   )
   return pixels
 }
@@ -206,21 +215,31 @@ export async function mappedCenter(point, signal, get) {
   })
   return center
 }
-export async function vectors(area, signal, get, plans) {
+export async function vectors(area, signal, get, plans, tileBytes) {
   const url = await template(signal, get)
   return Promise.all(
     area.tiles.map(async (tile, i) => {
       try {
-        const r = await request(url.replace('{z}/{x}/{y}', tile.path), signal, get)
-        const bytes = new Uint8Array(await r.arrayBuffer())
-        if (bytes.length > 12e6) throw Error('Oversized tile')
+        // A nearby district may share tiles, but plan coordinates depend on
+        // the origin. Reuse the bytes and project them against the new point.
+        const source = url.replace('{z}/{x}/{y}', tile.path)
+        const saved = tileBytes?.get(source)
+        let bytes = saved
+        if (!bytes) {
+          const r = await request(source, signal, get)
+          bytes = new Uint8Array(await r.arrayBuffer())
+          if (bytes.length > 12e6) throw Error('Oversized tile')
+        }
         if (!plans) return raster(bytes)
-        const tilePlan = { paths: {}, buildings: [] }
+        const tilePlan = { paths: {}, buildings: [], points: [] }
         const pixels = raster(
           bytes,
           (...args) => addRoutes(tilePlan, area, i, ...args),
           (...args) => addBuildings(tilePlan.buildings, area, i, ...args),
+          (_, ...args) => addPoint(tilePlan.points, area, i, ...args),
         )
+        // Retain only a successfully parsed tile, never a truncated response.
+        if (!saved) tileBytes?.set(source, bytes)
         plans[i] = tilePlan
         return pixels
       } catch {
@@ -257,7 +276,7 @@ export const isWood = (code) => code === 10 || code === 95
 
 // Balance water in front with a visible ridge behind town. Keep east
 // as a deterministic tie-breaker for flat, inland scenes.
-export function view(sample, mountains, focus) {
+export function view(sample, mountains, focus, urban) {
   let best = 0,
     bearing = 90,
     range = 2100
@@ -320,25 +339,42 @@ export function view(sample, mountains, focus) {
       }
     }
   }
+  if (!best && range === 2100 && urban) return urban() ?? { bearing, range }
   return { bearing, range }
 }
 
-export async function geography(place, parent, onFootprints, decode = imagePixels, get) {
+// Reuse a successful district survey, including clipped plans, when it wins.
+export async function surveyDistrict(place, signal, get, tileBytes) {
+  const area = region(place)
+  const plans = []
+  const tiles = await vectors(area, signal, get, plans, tileBytes)
+  if (tiles.some((t) => !t)) return null
+  return { tiles, plans, raw: surface(area, tiles, null, plans, place) }
+}
+
+export async function geography(
+  place,
+  parent,
+  onFootprints,
+  pixels = pixelReader(),
+  get,
+  { survey, blocks, tileBytes, masks } = {},
+) {
   if (Math.abs(place.latitude) > 85) return null
   const area = region(place)
   const signal = AbortSignal.any([parent, AbortSignal.timeout(12000)])
-  const plans = []
+  const plans = survey?.plans ?? []
   let covered = false
   const [tiles, nearby, cover] = await Promise.all([
-    vectors(area, signal, get, plans)
+    (survey ? Promise.resolve(survey.tiles) : vectors(area, signal, get, plans, tileBytes))
       .catch(() => null)
       .then((tiles) => {
         if (tiles && !covered && !parent.aborted && onFootprints)
           onFootprints(surface(area, tiles, null, plans, place))
         return tiles
       }),
-    heightGrid(place, signal, get),
-    worldCover(place, signal, decode, get)
+    heightGrid(place, signal, get, blocks),
+    worldCover(place, signal, pixels, get, masks)
       .catch(() => null)
       .finally(() => {
         covered = true
@@ -354,8 +390,10 @@ function surface(area, tiles, cover, plans, place, nearby) {
   const ground = groundPlan(place)
   if (nearby)
     ground.heightSource = 'European Commission JRC GHS-BUILT-H ANBH 2018 R2023A, 3 arcsec, CC BY 4.0'
+  ground.points = []
   for (const tile of plans) {
     if (!tile) continue
+    ground.points.push(...tile.points)
     for (const building of tile.buildings) ground.buildings.push(building)
     for (const [kind, paths] of Object.entries(tile.paths)) {
       ground.paths[kind] ??= []

@@ -202,6 +202,7 @@
       <form method="dialog"><button class="close" aria-label="Close">×</button></form>
       <h2>Sources &amp; methods</h2>
       <p id="coverage"></p>
+      <p id="discoveries" hidden></p>
       <p id="refinement"></p>
       <p id="rolling"></p>
       <p id="airNote"></p>
@@ -266,7 +267,9 @@
         <h3>Why do distant buildings fade first?</h3>
         <p>
           Distant buildings fade faster because light travels through more air. The clock fades the scene
-          with distance and lets peaks above the modeled mixing layer keep more contrast.
+          with distance and keeps nearby roofs legible. A distant station has less influence on the
+          drawing, especially in steep terrain or when the local model disagrees. The reported distance stays
+          unchanged. Peaks above the modeled mixing layer can keep more contrast.
           This is an illustration. It cannot diagnose an inversion or identify a pollution source.
         </p>
         <p>
@@ -277,7 +280,8 @@
           stations may see different conditions. The nearest two are checked in order. At common reporting limits the model can show a longer range.
           Otherwise the fallback is hourly visibility from
           <a href="https://open-meteo.com/en/docs/historical-forecast-api">Open-Meteo’s forecast archive</a>.
-          A missing reading leaves the base scene unchanged.
+          Without visibility data the clock adds no visibility haze. Total cloud cover softens the sky
+          and shadows. The drawing does not measure cloud height.
         </p>
         <p>
           Humidity and wind shape the mist. Particle estimates from
@@ -355,7 +359,21 @@
       </p>
       <p>
         The clock picks out prominent buildings, bridges and waterways from the map.
-        Some views include hand-drawn landmarks. Their positions follow geographic coordinates.
+        <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> building data
+        (© OpenStreetMap contributors, ODbL) can add roofs, floor counts, materials and heights
+        where outlines agree. In gaps, the same tiles can supply estimated outlines from
+        <a href="https://sites.research.google/gr/open-buildings/">Google Open Buildings</a> and
+        <a href="https://github.com/microsoft/GlobalMLBuildingFootprints">Microsoft ML Buildings</a>
+        (ODbL 1.0). These may miss or misidentify buildings. They never establish landmark identity.
+        Heights from map tags or levels can be approximate. Roof pitch,
+        facade details and landmark proportions are illustrated.
+        The clock ranks nearby landmarks by their size, local rarity, position, map evidence and
+        <a href="https://qrank.toolforge.org/">QRank</a> from
+        <a href="https://huggingface.co/datasets/wikimedia/linked-openstreetmap-wikidata-wikipedia-wikivoyage">Wikimedia’s linked dataset</a>.
+        A name can appear without a Wikipedia entry. Only a matching map identifier or a point
+        inside a single footprint can accent a roof. A nearby point alone has no drawn outline.
+        Some views include illustrated landmarks. Drawings use a specific mapped structure or a
+        documented architectural type, such as a lighthouse. They simplify the real outline.
         The drawings exaggerate scale and simplify sightlines. Mumbai’s waterfront is a paired illustration.
         Seattle, Rio and Mumbai use fixed districts. The clock looks for a
         nearby city center using <a href="https://www.geonames.org/">GeoNames</a> and

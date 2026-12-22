@@ -106,6 +106,7 @@ export class Dataset {
       if (query.kind === 'current' && intervalStart(Date.parse(result.fetched)) !== intervalStart())
         return problem(503, 'Waiting for current conditions.', { 'Retry-After': '1' })
       return new Response(result.body, {
+        status: result.status ?? 200,
         headers: {
           ...cors,
           'Content-Type': result.body instanceof ArrayBuffer ? 'application/gzip' : 'application/json',

@@ -113,20 +113,27 @@ export function sceneOf(data, states) {
     days.some((d) => d.temperatureSource !== d.source || d.noonCloud != null || d.noonPrecip) &&
       'Open-Meteo historical forecasts',
     map && 'OpenFreeMap © OpenMapTiles © OpenStreetMap contributors',
+    map?.landmarks?.some(item=>item.qid) && 'Wikimedia linked data / Wikidata and QRank (CC0) · ' + (map.landmarkEdition || 'partial coverage'),
     map?.cover && 'ESA WorldCover 2021 / modified Copernicus Sentinel data',
+    map?.ground?.architecture && 'Overture Maps Foundation buildings ' +
+      map.ground.architecture.release + ' / © OpenStreetMap contributors (ODbL 1.0)',
+    map?.ground?.infill && 'Overture Maps Foundation buildings ' + map.ground.infill.release +
+      ' / Google Open Buildings and Microsoft ML Buildings (ODbL 1.0) · estimated outlines',
     map?.ground?.heightSource && 'EC JRC GHS-BUILT-H 2018 (CC BY 4.0)',
     terrain && 'Mapzen',
     profile && 'NASA MODIS 2025',
-    frame.target && 'GeoNames / Natural Earth',
+    (frame.target || frame.district?.source === 'Natural Earth') && 'GeoNames / Natural Earth',
+    !frame.target && frame.district && frame.district.source !== 'Natural Earth' && 'GeoNames',
   ].filter(Boolean)
   return {
     version: 1,
-    models: { geography: landscapeVersion, growth: 1, snow: 1, visibility: 2, solar: 2 },
+    models: { geography: landscapeVersion, growth: 1, snow: 1, visibility: 3, solar: 2 },
     place: { name: place.place, latitude, longitude, timezone: weather?.timezone ?? null },
     geometry: {
       frame: {
         point: { latitude: frame.point.latitude, longitude: frame.point.longitude },
         target: frame.target,
+        ...(frame.district ? { district: frame.district } : {}),
         bearing: frame.bearing,
         range: frame.range,
       },
@@ -146,7 +153,7 @@ export function sceneOf(data, states) {
         'Local noon for daily records, local sample time for current readings. Compressed angles and shadows.',
       snow: 'Town cover index (0–1) and separate modeled ridge cover in 100 m bands. Neither measures depth. Current readings use the last completed day.',
       vegetation: 'Seasonal estimate from recent weather and available 2025 MODIS data.',
-      visibility: 'Nearby station or hourly model. Artistic contrast, no pollution attribution.',
+      visibility: 'Station or hourly model for readings. Drawing blends their light by separation, time, relief and agreement. Nearby forms retain contrast.',
     },
     units: {
       t: '°C',

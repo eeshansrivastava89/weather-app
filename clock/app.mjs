@@ -1,14 +1,14 @@
 import { picker } from './picker.mjs'
 import { travel, prepareGlobe, dissolve, landscapeMs, assemblyMs, remember, lastPlace } from './journey.mjs'
 import { measurement } from './metrics.mjs'
-import { airFor, airReading, airNote } from './air.mjs'
+import { airFor, airReading, airNote, completedAir } from './air.mjs'
 import { fresh as isFresh } from './weather.mjs'
 import { locations } from './search.mjs'
 import { condition, intervalMs, intervalStart } from './feed.mjs'
-import { climate, composeYear, places, examples } from '../seasons/year.mjs'
+import { climate, composeYear, selectStories, places, examples } from '../seasons/year.mjs'
 import { visibleRise, ridgeTemperature } from '../seasons/snow.mjs'
 import { frameAt } from '../seasons/scene.mjs'
-import { openGallery, saveScene, postcardHash, readPostcard, thumbnail } from './gallery.mjs'
+import { openGallery, paintCard, saveScene, postcardHash, readPostcard, thumbnail } from './gallery.mjs'
 import { identity } from '../seasons/identity.mjs'
 import { landscape } from '../seasons/print.mjs'
 import { replay, hold } from './replay.mjs'
@@ -109,7 +109,6 @@ function finishCard() {
   )
     return
   const card = requestedCard
-  requestedCard = null
   const day = year.days.findIndex((d) => d.date === card.date)
   if (day < 0) {
     resetCard(
@@ -118,6 +117,18 @@ function finishCard() {
     return
   }
   const story = year.events.find((e) => e.date === card.date && e.kind === card.story)
+  // A link may request a specific story that needs the temperature
+  // archive. Show the dated artwork now and count the opening only once.
+  if (card.story && !story && data.checkingHistory) {
+    if (!$('#sheet canvas')) {
+      index = day
+      highlight = null
+      showDay()
+      $('#sheet').replaceChildren(paintCard(frameAt(year, card.date), card, geo))
+    }
+    return
+  }
+  requestedCard = null
   index = day
   highlight = story
   showDay()
@@ -270,6 +281,8 @@ function openingFrame(t) {
 }
 async function load(place, refresh = false, source = 'initial') {
   const fromCard = !!requestedCard
+  const started = performance.now()
+  let waitForMap
   stopFlight()
   if (opening) endOpening()
   debut = !fromCard && !refresh && !reduced.matches && !document.hidden
@@ -319,20 +332,26 @@ async function load(place, refresh = false, source = 'initial') {
         if (destination) showDay(false)
       })
     const cached = yearCache.get(key)
-    // Undefined means in flight. Null means the request settled without an archive.
-    let air
+    // Reuse only completed noons while the current archive is in flight.
+    let air = completedAir(cached?.air, place)
+    let archivePending = true
     let presented = false
     void airFor(place, signal, cached?.air).then((series) => {
       if (signal.aborted) return
+      archivePending = false
       air = series
       const saved = yearCache.get(key)
       if (saved && air) saved.air = air
       if (!presented || !data || locationKey(data.place) !== key) return
-      if (!air && !data.checkingHistory) return
-      if (air && !opening && !playing && !drag && !reduced.matches && !document.hidden)
+      if (!air || (air.historyOnly && data.air?.historyOnly)) {
+        data.checkingHistory = false
+        finishCard()
+        return
+      }
+      if (!opening && !playing && !highlight && !drag && !gallery.open && !reduced.matches && !document.hidden)
         dissolve($('#scene'), 260)
-      data.pendingAir = { series }
-      if (!drag && !highlight && (!playing || year.storiesPending)) showDay()
+      data.pendingAir = series
+      if (!drag && !highlight) showDay()
       finishCard()
     })
     function selection() {
@@ -342,7 +361,8 @@ async function load(place, refresh = false, source = 'initial') {
     let selected = selection()
     function display(result) {
       if (signal.aborted) return
-      if (result.pending && (!result.complete || result.days.length < 2 || data?.preview)) {
+      clearTimeout(waitForMap)
+      if (result.pending && (result.days.length < 2 || data?.preview)) {
         // Cold maps can take longer than the current reading. Show the
         // reading separately without inventing a temporary landscape.
         if (!data && result.weather?.current) {
@@ -354,14 +374,40 @@ async function load(place, refresh = false, source = 'initial') {
         }
         return
       }
+      // Let a fast map arrive during the flight. After that the verified
+      // weather stands on its own. Never flash the last city's geography or
+      // move the camera twice as individual fallback tiles finish.
+      if (result.pending && !result.complete) {
+        if (refresh || fromCard || (presented && (!data.waitingMap || data.days === result.days))) return
+        const grace = 950 - (performance.now() - started)
+        if (grace > 0) {
+          waitForMap = setTimeout(() => display(result), Math.ceil(grace))
+          return
+        }
+        result = { ...result, waitingMap: true, map: null, terrain: null, rises: null, distances: null }
+      }
       if (presented || data?.preview || switching) selected = selection()
       if (result.pending && selected && selected < result.days[0].date) return
-      if (switching && !presented && !reduced.matches && !document.hidden) dissolve($('#scene'), 360)
+      const arriving = presented && data.waitingMap && !result.waitingMap
+      if (((switching && !presented) || arriving) && !reduced.matches && !document.hidden)
+        dissolve($('#scene'), arriving ? 480 : 360)
       destination = null
       $('#story').classList.remove('in-transit')
       if (!presented) beginOpening(result.days)
-      const checkingHistory = air === undefined && result.days.some((d) => d.source === 'NASA POWER')
-      present({ ...result, air, checkingHistory }, place, selected)
+      const checkingHistory = archivePending && result.days.some((d) => d.source === 'NASA POWER')
+      // A failed archive can leave the exact preview on screen. Finalize
+      // the stories and controls without rebuilding the same scene.
+      if (
+        presented && !data.waitingMap && !result.pending && data.days === result.days &&
+        data.map === result.map && data.air === air
+      ) {
+        data.pending = false
+        settleStories()
+        $('#saveScene').disabled = false
+        showDay(false)
+      } else {
+        present({ ...result, air, checkingHistory }, place, selected)
+      }
       if (!fromCard && !presented && !refresh && (source !== 'initial' || linked || zip))
         remember(place, source !== 'initial')
       if (
@@ -417,6 +463,7 @@ async function load(place, refresh = false, source = 'initial') {
       yearCache.set(key, { ...result, air })
       if (yearCache.size > 6) yearCache.delete(yearCache.keys().next().value)
     }
+    clearTimeout(waitForMap)
     buffered = null
     await arrived
     signal.throwIfAborted()
@@ -437,7 +484,7 @@ async function load(place, refresh = false, source = 'initial') {
       if (data.preview) data.failed = true
       // A failed switch may leave the previous city on screen after its
       // archive request was aborted. Settle it with the available evidence.
-      if (data.checkingHistory && !data.pendingAir) data.pendingAir = { series: null }
+      data.checkingHistory = false
       data.stale = !isFresh(data)
       showDay()
     }
@@ -492,6 +539,10 @@ function localTime() {
 function rebuildYear() {
   year = composeYear(data)
   geo = geometry(year.days.map((day) => ({ ...day.reading, date: day.date, source: day.temperatureSource })))
+  updateStories()
+}
+
+function updateStories() {
   geo.stops = year.events
   markStops()
   const count = year.days.filter((day) => day.temperatureSource !== day.source).length
@@ -535,8 +586,10 @@ function present(fresh, place, selected) {
   const { days, map, terrain, frame } = data
   const paths = map?.ground?.paths
   const outlines = map?.ground?.buildings || []
-  const mapped = outlines.filter((b) => b.height != null).length
-  const estimated = outlines.filter((b) => b.nearby != null).length
+  const inferred = outlines.filter((b) => b.inferred).length
+  const mapped = outlines.filter((b) => b.height != null || b.detail?.height != null).length
+  const estimated = outlines.filter((b) => b.nearby != null && !b.detail?.height).length
+  const taggedRoofs = outlines.filter((b) => b.detail?.roof).length
   $('#instrument').style.visibility = days.length === 1 ? 'hidden' : ''
   const history = days.filter((d) => d.source === 'NASA POWER')
   const recent = days[history.length]
@@ -544,7 +597,7 @@ function present(fresh, place, selected) {
   const distance = target
     ? target.km.toFixed(1) +
       ' km to ' +
-      (target.name === 'Midtown' ? 'the Empire State Building' : target.name + ' center') +
+      (target.name === 'Midtown' ? 'the Empire State Building' : target.name + (target.anchor ? '' : ' center')) +
       '.'
     : ''
   const satellite = data.profile
@@ -555,7 +608,21 @@ function present(fresh, place, selected) {
         ' of 12 months.'
       : ''
 
-  const portraits = map ? identity(data).sites.map((s) => s.name) : []
+  const sites = map ? identity(data).sites : []
+  const portraits = sites.map((s) => s.name)
+  const discoveries = $('#discoveries')
+  discoveries.replaceChildren()
+  for (const item of map?.landmarks || []) {
+    if (sites.some(site => site.name === item.name ||
+        (!site.far && Math.abs(site.x-item.x)<7 && Math.abs(site.y-item.y)<2.5))) continue
+    if (!discoveries.childNodes.length) discoveries.append('Local landmarks · ')
+    else discoveries.append(' · ')
+    const name = document.createElement(item.qid ? 'a' : 'span')
+    name.textContent = item.name
+    if (item.qid) name.href = 'https://www.wikidata.org/wiki/Q' + item.qid
+    discoveries.append(name, item.index == null ? ' (map point)' : item.match === 'identifier' ? ' (map ID)' : ' (footprint)')
+  }
+  discoveries.hidden = !discoveries.childNodes.length
   const district = { seattle: 'Elliott Bay', mumbai: 'Colaba', rio: 'Botafogo' }[data.city]
   label(
     $('#coverage'),
@@ -570,7 +637,12 @@ function present(fresh, place, selected) {
           ? 'Open-Meteo for ' + recent.date + '.'
           : 'Open-Meteo from ' + recent.date + ' through ' + days.at(-1).date + '.',
       district ? 'The illustration centers on ' + district + '.' : '',
-      portraits.length ? 'Illustrated here · ' + portraits.join(' and ') + '.' : '',
+      frame.district
+        ? 'The illustration centers on ' +
+          (frame.district.anchor ? 'the area near ' + frame.district.anchor : 'a denser district') +
+          ', ' + frame.district.km.toFixed(1) + ' km from the weather point.'
+        : '',
+      portraits.length ? 'Illustrated here · ' + portraits.join(' · ') + '.' : '',
       distance,
       Number.isFinite(frame.bearing) && (map || terrain)
         ? 'View direction ' + (Math.round(frame.bearing) % 360) + '° clockwise from north.'
@@ -597,6 +669,8 @@ function present(fresh, place, selected) {
         ? `Of ${outlines.length} building outlines sampled, ${mapped} use map heights and ${estimated} use neighborhood averages.` +
           (mapped + estimated < outlines.length ? ' The rest use a low silhouette.' : '')
         : map && 'No detailed building outlines in this view.',
+      inferred ? 'Outlines estimated from satellite imagery · ' + inferred + '.' : '',
+      taggedRoofs ? 'Mapped roof shapes · ' + taggedRoofs + '.' : '',
     ]
       .filter(Boolean)
       .join(' '),
@@ -759,19 +833,25 @@ function showComparison(words) {
   label($('#lastValue'), after)
 }
 
+// Adding markers to the same observations does not require another
+// season simulation, dial base or landscape. Keep the replay position.
+function settleStories() {
+  delete year.storiesPending
+  selectStories(year)
+  updateStories()
+  if (playing) startReplay(false)
+}
+
 function showDay(paint = true) {
-  // A marker-free replay can gain upcoming stories. Never move a held comparison.
-  if (data.pendingAir && (!playing || year.storiesPending) && !highlight && !drag) {
-    data.air = data.pendingAir.series
+  // A late archive can add upcoming stops. Keep the day and any held comparison stable.
+  if (data.pendingAir && !highlight && !drag) {
     data.checkingHistory = false
+    data.air = data.pendingAir
     data.pendingAir = null
+    if (playing) index = playing.hand
     rebuildYear()
     viz.setup(geo, metric, dark, data.preview)
-    if (playing && geo.stops.length) {
-      index = playing.hand
-      playing.timeline = replay(year.days.length, geo.stops, index, false)
-      playing.start = performance.now()
-    }
+    if (playing) startReplay(false)
   }
   const d = geo.rows[index],
     today = index === data.days.length - 1 && data.weather
@@ -849,32 +929,33 @@ function showDay(paint = true) {
         Math.round(flight.km * (metric ? 1 : 1 / 1.609344)).toLocaleString('en-US') +
         (metric ? ' km' : ' mi')
       : 'Loading ' + destination + '…'
-    : highlight
-      ? words.caption
-      : playing
-        ? ''
-        : data.preview
-          ? data.failed
-            ? 'Archive · Live weather unavailable'
-            : 'Archive · Loading today’s weather…'
-          : data.days.length === 1
-            ? data.pending
-              ? 'Loading the year…'
-              : 'Today only · History unavailable'
-            : !data.full
-              ? data.days.length + (data.pending ? ' days · Loading the year…' : ' days available')
-              : (year.storiesPending && current && 'Checking past temperatures…') ||
-                (low && airReading(air, metric)) ||
-                distance ||
-                comparison ||
-                (current
-                  ? 'Drag the rim to explore the past year.'
-                  : index >= 29
-                    ? 'Precipitation over 30 days · ' + rain30
-                    : 'Daily precipitation · ' + amount)
+    : data.waitingMap
+      ? 'Drawing the landscape…'
+      : highlight
+        ? words.caption
+        : playing
+          ? ''
+          : data.preview
+            ? data.failed
+              ? 'Archive · Live weather unavailable'
+              : 'Archive · Loading today’s weather…'
+            : data.days.length === 1
+              ? data.pending
+                ? 'Loading the year…'
+                : 'Today only · History unavailable'
+              : !data.full
+                ? data.days.length + (data.pending ? ' days · Loading the year…' : ' days · Older history unavailable')
+                : (low && airReading(air, metric)) ||
+                  distance ||
+                  comparison ||
+                  (current
+                    ? 'Drag the rim to explore the past year.'
+                    : index >= 29
+                      ? 'Precipitation over 30 days · ' + rain30
+                      : 'Daily precipitation · ' + amount)
   $('#insight').classList.toggle(
     'important',
-    !!destination || !!playing || !!highlight || airEnabled || km != null || data.rise >= 500 || !data.full,
+    !!destination || !!data.waitingMap || !!playing || !!highlight || airEnabled || km != null || data.rise >= 500 || !data.full,
   )
   showComparison(words)
   label($('#insight'), current && data.stale && retryPlace ? 'Update delayed · Retrying automatically' : note)

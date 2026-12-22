@@ -46,11 +46,16 @@ async function checkRestart(t, route, source, expectedCalls) {
 test('workerd joins requests and a new instance reuses persisted R2 without map traffic', async (t) => {
   const { sample, gridSample } = await import('../test/map-samples.mjs')
   const { heightTag, heightURL } = await import('../seasons/height-grid.mjs')
+  const { archiveURL } = await import('../seasons/overture.mjs')
+  let coverCalls = 0
   const read = gridSample(11)
   const { view } = await checkRestart(
     t,
     'landscape',
     (u, range) => {
+      if (u.startsWith('https://mapproxy.terrascope.be/') && ++coverCalls === 1)
+        return new Response('gateway', { status: 400, headers: { 'Content-Type': 'text/html' } })
+      if (u === archiveURL) return new Response(null, { status: 503 })
       if (u !== heightURL) return new Response(sample(u))
       const bytes = read(range)
       return new Response(bytes, {
@@ -58,8 +63,9 @@ test('workerd joins requests and a new instance reuses persisted R2 without map 
         headers: { etag: heightTag, 'content-length': String(bytes.length) },
       })
     },
-    12,
+    14,
   )
+  assert.equal(coverCalls, 2)
   assert.match(view.map.ground.heightSource, /GHS-BUILT-H/)
   assert.ok(view.complete)
   assert.equal(view.map.bearing, 42)
@@ -254,4 +260,42 @@ test('ten air lookups share one weather archive, one aerosol feed and a grouped 
   assert.deepEqual(row.temperature, { low: 4, t: 7, high: 11 })
   assert.equal(row.cloud, 12)
   assert.equal(row.precip, 0)
+})
+
+test('a missing terrain tile returns a no-store recovery packet and leaves the full view uncached', async (t) => {
+  const { sample } = await import('../test/map-samples.mjs')
+  const storage = mkdtempSync(join(tmpdir(), 'weather-repair-test-'))
+  t.after(() => rmSync(storage, { recursive: true, force: true }))
+  let broken = true
+  let missing
+  const mf = preview({
+    port: 0,
+    storage,
+    source: async (url) => {
+      if (url.includes('overturemaps') || url.includes('jrc-ghsl')) return new Response(null, { status: 503 })
+      if (!missing && url.endsWith('.png')) missing = url
+      if (broken && missing === url) return new Response(null, { status: 502 })
+      return new Response(sample(url))
+    },
+  })
+  try {
+    await mf.ready
+    const url = 'http://127.0.0.1/v1/landscape?latitude=47.60621&longitude=-122.33207'
+    const failure = await mf.dispatchFetch(url)
+    assert.equal(failure.status, 502)
+    assert.equal(failure.headers.get('cache-control'), 'no-store')
+    assert.equal(failure.headers.get('content-type'), 'application/gzip')
+    const data = gunzipSync(Buffer.from(await failure.arrayBuffer()))
+    const { entries } = JSON.parse(data.subarray(0, data.indexOf(10)).toString())
+    assert.equal(entries.filter(([kind]) => kind === 'terrain').length, 3)
+    broken = false
+    const next = await mf.dispatchFetch(url)
+    assert.equal(next.headers.get('x-weather-cache'), 'MISS')
+    assert.ok(JSON.parse(gunzipSync(Buffer.from(await next.arrayBuffer()))).view.complete)
+    const cached = await mf.dispatchFetch(url)
+    assert.equal(cached.headers.get('x-weather-cache'), 'HIT')
+    await cached.arrayBuffer()
+  } finally {
+    await mf.dispose()
+  }
 })

@@ -1,3 +1,4 @@
+import { pointLookup } from './points.mjs'
 import { bounds, rise, supportedParts } from './buildings.mjs'
 import { simplify, traceGround } from './ground.mjs'
 import { isWater, isWood } from './geography.mjs'
@@ -9,7 +10,8 @@ export const horizon = -48
 const depth = 120
 // Sample along routes in drawing space so thin diagonal lines survive even
 // where one ground row compresses tens of metres. Reserve major corridors.
-function corridors(map) {
+export const blockAt = (x, y) => Math.floor(x / 6) + Math.floor(y / 4) * 100
+export function corridors(map) {
   const mask = new Uint8Array(400 * depth)
   let weight, x0, y0
   traceGround(
@@ -109,7 +111,6 @@ export function project(map, seed) {
   const radius = Math.min(1000, map.metres * 0.48)
   const blocks = new Map()
   const pick = random(seed + 117)
-  const blockAt = (x, y) => Math.floor(x / 6) + Math.floor(y / 4) * 100
   let total = 0,
     built = 0
   for (let j = -120; j < 120; j++)
@@ -123,6 +124,7 @@ export function project(map, seed) {
   // Pick a real outline per small screen cell, before discarding the full
   // survey. Favor prominent roofs, with seeded variation among similar ones.
   if (ground) ground.buildings = []
+  const named = pointLookup(ground?.points)
   const candidates = []
   for (const building of map.ground?.buildings || []) {
     const { east, south, width, depth: length } = bounds(building.rings[0])
@@ -132,7 +134,8 @@ export function project(map, seed) {
     const occupied = mask[(Math.floor(y) - horizon) * 400 + Math.floor(x)]
     if (occupied === 4 || (occupied >= 2 && building.height < 12)) continue
     const score = (building.height ?? 5) + 0.16 * Math.min(65, Math.sqrt(width * length)) + 4 * pick()
-    candidates.push({ x, y, east, south, width, length, score, building })
+    const priority = named(building, east, south, width, length) ? 24 : 0
+    candidates.push({ x, y, east, south, width, length, score: score + priority, building })
   }
   for (const item of supportedParts(candidates)) {
     const key = blockAt(item.x, item.y)

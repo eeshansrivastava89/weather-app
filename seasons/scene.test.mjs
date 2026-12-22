@@ -167,14 +167,14 @@ test('a delayed temperature archive leaves the initial clock usable in either he
       row.t = i < 230 ? -4 : 10
       row.high = row.t + 2
     }
-    for (const waiting of [{ pending: true }, { checkingHistory: true }]) {
-      const initial = composeYear({ ...data, ...waiting })
-      assert.equal(initial.storiesPending, true)
-      assert.equal(initial.days.length, 365)
-      assert.ok(frameAt(initial, initial.days[100].date).reading)
-      assert.deepEqual(initial.events, [])
-    }
+    const initial = composeYear({ ...data, pending: true })
+    assert.equal(initial.storiesPending, true)
+    assert.equal(initial.days.length, 365)
+    assert.ok(frameAt(initial, initial.days[100].date).reading)
+    assert.deepEqual(initial.events, [])
     const fallback = composeYear(data)
+    const waiting = composeYear({ ...data, checkingHistory: true })
+    assert.deepEqual(waiting.events, fallback.events)
     assert.ok(fallback.events.some((e) => e.kind === 'precip'))
     assert.ok(!fallback.events.some((e) => ['temperature', 'snow', 'ridge'].includes(e.kind)))
     const hours = Object.fromEntries(
@@ -188,5 +188,25 @@ test('a delayed temperature archive leaves the initial clock usable in either he
     assert.ok(refined.events.some((e) => e.kind === 'temperature'))
     assert.ok(!refined.events.some((e) => e.kind === 'snow'))
     assert.deepEqual(composeYear({ ...data, air: { ...air, through: '2020-01-01' } }).events, fallback.events)
+  }
+})
+
+test('clouds diffuse light, change water and shade buildings independently of city, season and hemisphere', () => {
+  for (const latitude of [-35, 0, 48]) {
+    const input = record()
+    input.place.latitude = latitude
+    const year = composeYear(input)
+    for (const date of ['2024-01-12', '2024-07-12']) {
+      const frame = frameAt(year, date)
+      const clear = colors({ ...frame, cloud: 0 }, false)
+      const gray = colors({ ...frame, cloud: 1 }, false)
+      assert.equal(clear.deck, 0)
+      assert.ok(clear.direct > 0)
+      assert.equal(gray.deck, 1)
+      assert.equal(gray.direct, 0)
+      assert.equal(colors({ ...frame, cloud: 1 }, true).direct, 0)
+      for (const key of ['sky', 'mid', 'sea', 'stone']) assert.notEqual(gray[key], clear[key])
+      assert.equal(frame.reading.cloud, 0.2)
+    }
   }
 })

@@ -34,12 +34,13 @@ function asset(path) {
   return new LocalResponse(body, { headers: { 'Content-Type': types[extname(path)] } })
 }
 
-async function provider(url, range) {
+async function provider(url, range, parent) {
   const response = await fetch(url, {
     redirect: 'error',
-    signal: AbortSignal.timeout(
-      url.startsWith('https://historical-forecast-api.open-meteo.com/') ? 25000 : 12000,
-    ),
+    signal: AbortSignal.any([
+      parent,
+      AbortSignal.timeout(url.startsWith('https://historical-forecast-api.open-meteo.com/') ? 38000 : 12000),
+    ]),
     headers: range ? { Range: range } : {},
   })
   if (range) {
@@ -53,11 +54,13 @@ async function provider(url, range) {
       headers: { etag: response.headers.get('etag'), 'content-length': String(size) },
     })
   }
-  const retry = response.headers.get('Retry-After')
-  return new LocalResponse(await response.arrayBuffer(), {
-    status: response.status,
-    headers: retry ? { 'Retry-After': retry } : {},
-  })
+  // Preserve the failure signals the Worker uses to distinguish an HTML
+  // gateway error from a map service exception or a provider cooldown.
+  const headers = {}
+  for (const name of ['content-type', 'retry-after']) {
+    if (response.headers.has(name)) headers[name] = response.headers.get(name)
+  }
+  return new LocalResponse(await response.arrayBuffer(), { status: response.status, headers })
 }
 
 function preview({
@@ -99,10 +102,16 @@ function preview({
     serviceBindings: { PREVIEW: (req) => asset(new URL(req.url).pathname) },
     outboundService: async (req) => {
       const url = new URL(req.url)
+      if (url.origin === 'https://overturemaps-extras-us-west-2.s3.us-west-2.amazonaws.com') {
+        const { archiveURL } = await import('../seasons/overture.mjs')
+        const range = req.headers.get('range')
+        if (url.href === archiveURL && /^bytes=\d+-\d+$/.test(range)) return source(url.href, range, req.signal)
+        return new LocalResponse(null, { status: 403 })
+      }
       if (url.origin === 'https://jrc-ghsl.s3.amazonaws.com') {
         const { heightURL } = await import('../seasons/height-grid.mjs')
         const range = req.headers.get('range')
-        if (url.href === heightURL && /^bytes=\d+-\d+$/.test(range)) return source(url.href, range)
+        if (url.href === heightURL && /^bytes=\d+-\d+$/.test(range)) return source(url.href, range, req.signal)
         return new LocalResponse(null, { status: 403 })
       }
       if (
@@ -112,7 +121,10 @@ function preview({
           'https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py',
         ].includes(url.origin + url.pathname)
       )
-        return source(url.href)
+        return source(url.href, undefined, req.signal)
+      // Synthetic provider fixtures have their own TIFF offsets.
+      if (source !== provider && url.pathname === '/seasons/height-index.bin')
+        return new LocalResponse(null, { status: 404 })
       if (url.origin === site && url.pathname.startsWith('/seasons/')) return asset(url.pathname)
       if (
         url.origin === 'https://api.open-meteo.com' &&
@@ -120,9 +132,9 @@ function preview({
         ((url.searchParams.get('forecast_days') === '0' && url.searchParams.get('past_days') === '90') ||
           (url.searchParams.get('forecast_days') === '1' && url.searchParams.get('past_days') === '0'))
       )
-        return source(url.href)
+        return source(url.href, undefined, req.signal)
       if (url.origin === 'https://power.larc.nasa.gov' && url.pathname === '/api/temporal/daily/point')
-        return source(url.href)
+        return source(url.href, undefined, req.signal)
       if (
         ![
           'https://mapproxy.terrascope.be',
@@ -131,7 +143,7 @@ function preview({
         ].includes(url.origin)
       )
         return new LocalResponse(null, { status: 403 })
-      return source(url.href)
+      return source(url.href, undefined, req.signal)
     },
   })
   return new Miniflare({ ...options, resourcePersistencePath: storage })

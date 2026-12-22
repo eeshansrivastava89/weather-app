@@ -83,13 +83,46 @@ export function powerDay(row, date) {
   )
 }
 
+// One more attempt through the shared queue only. Long cooldowns and
+// unqualified rate limits wait for the next ordinary refresh.
+function retryDelay(response) {
+  if (response && ![429, 502, 503, 504].includes(response.status)) return null
+  const header = response?.headers.get('Retry-After')
+  if (!header) return response?.status === 429 ? null : 1000
+  const ms = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+  return Number.isFinite(ms) && ms <= 5000 ? Math.max(1000, ms) : null
+}
+
+async function powerResponse(api, place, signal) {
+  const request = () => sharedRequest(api, place, signal, 14500)
+  let response
+  try {
+    response = await request()
+  } catch {
+    signal.throwIfAborted()
+  }
+  signal.throwIfAborted()
+  const delay = retryDelay(response)
+  if (delay == null || globalThis.navigator?.onLine === false) return response
+  await new Promise((resolve) => {
+    const timer = setTimeout(done, delay)
+    function done() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    signal.addEventListener('abort', done, { once: true })
+  })
+  signal.throwIfAborted()
+  return request()
+}
+
 async function historyFor(place, range, signal, api) {
   const { start, end } = range
   if (api) {
     try {
-      const res = await sharedRequest(api, place, signal, 14500)
-      // Respect provider throttling even when a direct request would work.
-      if (res.status === 429 || (res.status === 503 && res.headers.has('Retry-After'))) return []
+      const res = await powerResponse(api, place, signal)
+      if (!res?.ok) return []
       const { point, rows } = await (await unpack(res)).json()
       if (point.latitude === place.latitude && point.longitude === place.longitude && Array.isArray(rows)) {
         // Retain the validated overlap so UTC midnight alone does not force a refetch.
@@ -245,7 +278,8 @@ export async function climate(place, signal, previous, progress, pack) {
     wind: Number.isFinite(d.wind) ? d.wind / 3.6 : null,
   }))
   if (recent.length === 1) return join(place, weather, recent, [], loaded)
-  if (!ready && progress) progress(join(place, weather, recent, [], loaded))
+  const partial = !ready && progress ? join(place, weather, recent, [], loaded) : null
+  if (partial) progress(partial)
   let older = await prior
   const end = shiftDate(recent[0].date, -1)
   if (!power && older.length && older.at(-1).date < end) {
@@ -253,5 +287,6 @@ export async function climate(place, signal, previous, progress, pack) {
     older = [...older, ...tail].slice(-306)
   }
   signal.throwIfAborted()
+  if (!older.length && partial) return partial
   return join(place, weather, recent, older, loaded)
 }

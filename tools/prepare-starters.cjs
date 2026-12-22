@@ -16,30 +16,43 @@ async function prepare(browser, only = []) {
       }),
     )
     await page.goto('http://127.0.0.1:8787/prepare')
-    const keys = await page.evaluate(async () => {
-      const { places, examples } = await import('/seasons/year.mjs')
-      return [...examples, ...places].map((p) => p.key)
-    })
+    const { places, examples, landscapeFor } = await import('../seasons/year.mjs')
+    const { prepareBuildings } = await import('../seasons/architecture.mjs')
+    const { pngPixels } = await import('../worker/png.mjs')
+    const assets = require('node:url').pathToFileURL(path.resolve(__dirname, '../seasons') + '/').href
     fs.mkdirSync(output, { recursive: true })
-    for (const key of keys) {
+    for (const place of [...examples, ...places]) {
+      const { key, latitude, longitude } = place
       if (only.length && !only.includes(key)) continue
-      const result = await page.evaluate(async (key) => {
-        const { places, examples, landscapeFor } = await import('/seasons/year.mjs')
-        const { archive } = await import('/clock/weather.mjs')
-        const { shiftDate } = await import('/clock/feed.mjs')
-        const place = [...examples, ...places].find((p) => p.key === key)
-        const now = new Date().toISOString().slice(0, 10)
-        const signal = AbortSignal.timeout(30000)
-        const [view, older] = await Promise.all([
-          landscapeFor(place, signal),
-          archive(place, shiftDate(now, -395), shiftDate(now, -58), signal),
-        ])
-        if (!view.complete || !view.map?.ground?.heightSource || older.length !== 338)
-          return { error: [view.map?.count, view.map?.cover, !!view.terrain, !!view.profile, !!view.map?.ground?.heightSource, older.length] }
-        return { latitude: place.latitude, longitude: place.longitude, view, older, saved: Date.now() }
-      }, key)
-      if (result.error) {
-        console.error('Incomplete', key, result.error)
+      const [view, older] = await Promise.all([
+        landscapeFor(place, AbortSignal.timeout(30000), null, {
+          prepareBuildings,
+          decode: pngPixels,
+          assets,
+          get: (url, options) =>
+            String(url).startsWith(assets)
+              ? Promise.resolve(new Response(fs.readFileSync(new URL(url))))
+              : fetch(url, options),
+        }),
+        page.evaluate(async (place) => {
+          const { archive } = await import('/clock/weather.mjs')
+          const { shiftDate } = await import('/clock/feed.mjs')
+          const now = new Date().toISOString().slice(0, 10)
+          return archive(place, shiftDate(now, -395), shiftDate(now, -58), AbortSignal.timeout(30000))
+        }, place),
+      ])
+      const result = { latitude, longitude, view, older, saved: Date.now() }
+      if (!view.complete || !view.map?.ground?.heightSource || older.length !== 338) {
+        console.error(
+          'Incomplete',
+          key,
+          view.map?.count,
+          view.map?.cover,
+          !!view.terrain,
+          !!view.profile,
+          !!view.map?.ground?.heightSource,
+          older.length,
+        )
         process.exitCode = 1
         continue
       }

@@ -55,13 +55,16 @@ function decodePaths(data) {
   }
   return paths
 }
-export function polygons(bytes, draw, lines) {
-  features(bytes, draw, false, lines)
+export function polygons(bytes, draw, lines, poi) {
+  features(bytes, draw, false, lines, poi)
 }
 export function cityPoints(bytes, draw) {
   features(bytes, draw, true)
 }
-function features(bytes, draw, points, lines) {
+export function buildingDetails(bytes, draw) {
+  features(bytes, draw, false, null, null, true)
+}
+function features(bytes, draw, points, lines, poi, details) {
   fields(bytes, (tag, data) => {
     if (tag !== 3) return
     let name,
@@ -79,8 +82,10 @@ function features(bytes, draw, points, lines) {
     if (extent <= 0) return
     const linear = name === 'transportation' || name === 'waterway'
     const polygon = ['building', 'water', 'landcover', 'landuse', 'park'].includes(name)
-    if (points ? name !== 'place' : !(polygon || (linear && lines))) return
-    const emit = linear ? lines : draw
+    const interest = name === 'poi' && poi
+    if (details ? !['building','building_part'].includes(name) :
+          points ? name !== 'place' : !(polygon || (linear && lines) || interest)) return
+    const emit = interest || (linear ? lines : draw)
     const columns = keys.map((k) => decoder.decode(k))
     const attrs = values.map((bytes) => {
       let a
@@ -90,23 +95,24 @@ function features(bytes, draw, points, lines) {
       return a
     })
     for (const feature of features) {
-      let geometry, tags, type
+      let geometry, tags, type, fid
       fields(feature, (id, v) => {
+        if (id === 1) fid = v
         if (id === 2) tags = v
         if (id === 3) type = v
         if (id === 4) geometry = v
       })
-      if (type !== (points ? 1 : linear ? 2 : 3) || !geometry) continue
+      if (type !== (points || interest ? 1 : linear ? 2 : 3) || !geometry) continue
       const props = Object.create(null)
       if (tags) {
         const reader = { data: tags, pos: 0 }
         while (reader.pos < tags.length) {
           const key = columns[int(reader)],
             value = attrs[int(reader)]
-          props[key] = value
+          if (!interest || ['class', 'subclass', 'name', 'name_en'].includes(key)) props[key] = value
         }
       }
-      emit(name, props, decodePaths(geometry), extent)
+      emit(name, props, decodePaths(geometry), extent, fid)
     }
   })
 }

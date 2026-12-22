@@ -13,7 +13,7 @@ const html = read('dist/index.html').toString()
 assert.doesNotMatch(html, /phc_|posthog\.init|weather-api\.eeshans\.com/)
 const local = html.replace(
   '</head>',
-  ['recent', 'current', 'air'].map((k) => '<meta name="' + k + '-api" content="/v1/' + k + '">').join('') +
+  ['recent', 'current', 'air', 'landscape'].map((k) => '<meta name="' + k + '-api" content="/v1/' + k + '">').join('') +
     '</head>',
 )
 const mock = local.replace(
@@ -179,6 +179,15 @@ async function run(engine, output) {
       assert.deepEqual(unexpected, [])
       return
     }
+    await checkColdCards(browser, now, intercept, errors)
+    await checkColdMap(browser, now, intercept, errors)
+    requests.length = 0
+    console.log(name, 'cold map passed')
+    if (process.argv.includes('--cold')) {
+      assert.deepEqual(unexpected, [])
+      assert.deepEqual(errors, [])
+      return
+    }
     let resume
     const hold = () => {
       holdCurrent = new Promise((resolve) => {
@@ -224,9 +233,10 @@ async function run(engine, output) {
       await page.locator('#place').tap()
       await page.locator('#matches button').filter({ hasText: city }).first().tap()
     }
-    // A slow archive must not delay the usable clock or leak provisional markers.
-    assert.equal(await page.locator('#stops button').count(), 0)
-    assert.match(await page.locator('#insight').innerText(), /Checking past temperatures/)
+    // Only supported stories can appear before the archive settles.
+    assert.ok(await page.locator('#stops button').count())
+    assert.doesNotMatch(await page.locator('#insight').innerText(), /Checking past temperatures/)
+    assert.match(await page.locator('#refinement').textContent(), /skip days/)
     await page.locator('#prev').tap()
     assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '364')
     await page.locator('#reset').tap()
@@ -242,9 +252,9 @@ async function run(engine, output) {
     await play.tap()
     await page.waitForFunction(() => Number(document.querySelector('#plot').getAttribute('aria-valuenow')) > 3)
     const moving = await value()
-    assert.equal(await page.locator('#stops button').count(), 0)
+    assert.ok(await page.locator('#stops button').count())
     deliverArchive()
-    await page.waitForSelector('#stops button')
+    await page.waitForFunction(() => document.querySelector('#refinement').textContent.includes('1 older day'))
     assert.ok((await value()) >= moving)
     assert.match(await page.locator('#refinement').textContent(), /1 older day/)
     await panel.waitFor({ state: 'visible' })
@@ -734,6 +744,76 @@ async function performanceCheck(page, city) {
     }
   })
   console.log(city, '390x844 DPR 2', timing)
+}
+
+// A cold recipient can view a dated card before the optional archive
+// returns. Keep the hash of an explicitly requested story until resolved.
+async function checkColdCards(browser, now, intercept, errors) {
+  for (const story of ['', '&story=snow']) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(6000)
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.clock.setFixedTime(now)
+    let release
+    const held = new Promise((resolve) => { release = resolve })
+    await page.route('**/*', async (route) => {
+      if (new URL(route.request().url()).pathname !== '/v1/air') return intercept(route)
+      await held
+      return route.fulfill({ status: 502, body: '' })
+    })
+    try {
+      await page.goto(site + '/#postcard=' + now.toISOString().slice(0, 10) + '&city=interlaken' + story)
+      await page.waitForSelector('#sheet canvas')
+      assert.equal(await page.locator('#shareCard').isVisible(), !story)
+      assert.equal(page.url().includes('story=snow'), !!story)
+      release()
+      await page.waitForSelector('#shareCard')
+      if (story) assert.match(await page.locator('#artStatus').innerText(), /no longer available/)
+      assert.equal(await page.locator('#sheet canvas').count(), 1)
+      await page.locator('#artBack').click()
+      await page.waitForSelector('#stops button')
+      assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '365')
+    } finally {
+      release()
+      await page.close()
+    }
+  }
+}
+
+async function checkColdMap(browser, now, intercept, errors) {
+  // Split a real starter into a fast weather response and a held map.
+  // Use a fresh cache so previous Seattle visits cannot mask the delay.
+  const cold = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+  await cold.clock.setFixedTime(now)
+  cold.on('pageerror', (error) => errors.push(error.message))
+  const { view, ...starter } = JSON.parse(gunzipSync(read('dist/seasons/starter/seattle.bin')))
+  view.mapped = +now
+  let release
+  const heldMap = new Promise((resolve) => { release = resolve })
+  await cold.route('**/*', async (route) => {
+    const url = new URL(route.request().url())
+    if (url.pathname === '/seasons/starter/seattle.bin')
+      return route.fulfill({ body: gzipSync(JSON.stringify(starter)) })
+    if (url.pathname === '/v1/landscape') {
+      const point = { latitude: starter.latitude, longitude: starter.longitude }
+      await heldMap
+      return route.fulfill({ body: gzipSync(JSON.stringify({ point, view })) })
+    }
+    return intercept(route)
+  })
+  await cold.goto(site + '/?city=seattle')
+  await cold.waitForFunction(() => document.querySelector('#insight').innerText.includes('Drawing the landscape'))
+  assert.equal(await cold.locator('#stops button').count(), 0)
+  assert.ok(await cold.locator('#showArt').isDisabled())
+  await cold.locator('#plot').press('ArrowLeft')
+  assert.equal(await cold.locator('#plot').getAttribute('aria-valuenow'), '364')
+  const chosen = await cold.locator('#when').innerText()
+  release()
+  await cold.waitForSelector('#story.ready:not([aria-busy])')
+  assert.equal(await cold.locator('#when').innerText(), chosen)
+  assert.ok(await cold.locator('#showArt').isEnabled())
+  assert.doesNotMatch(await cold.locator('#insight').innerText(), /Drawing the landscape/)
+  await cold.close()
 }
 
 async function main() {

@@ -2,6 +2,9 @@
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import { sectors } from '../seasons/landmark-index.mjs'
+import { enrichView } from '../seasons/discovery.mjs'
 import { settings } from '../seasons/event-settings.mjs'
 
 // Reject invalid event defaults before touching the working preview.
@@ -31,9 +34,12 @@ const files = [
   'clock/land.bin',
   'seasons/air.mjs',
   'seasons/atlas.mjs',
+  'seasons/roofs.mjs',
+  'seasons/profiles.mjs',
   'seasons/identity.mjs',
   'seasons/sites.mjs',
   'seasons/centers.json',
+  'seasons/height-index.bin',
   'seasons/satellite.mjs',
   'seasons/local.mjs',
   ...Array.from({ length: 72 }, (_, i) => 'seasons/atlas/' + i + '.bin'),
@@ -66,6 +72,11 @@ const files = [
   'seasons/vector.mjs',
   'seasons/vegetation.mjs',
   'seasons/view.mjs',
+  'seasons/district.mjs',
+  'seasons/points.mjs',
+  'seasons/discovery.mjs',
+  'seasons/landmark-index.mjs',
+  ...Array.from(sectors, key=>'seasons/landmark-data/'+key+'.bin'),
   'seasons/year.mjs',
   'seasons/events.mjs',
   'seasons/story.mjs',
@@ -77,7 +88,7 @@ for (const name of files) {
   const source = lstatSync(join(root, name))
   if (!source.isFile() || !source.size) throw Error('Expected a non-empty file: ' + name)
 }
-const directories = ['', 'clock', 'seasons', 'seasons/atlas', 'seasons/starter']
+const directories = ['', 'clock', 'seasons', 'seasons/atlas', 'seasons/starter', 'seasons/landmark-data']
 for (const dir of directories) {
   const path = join(output, dir)
   mkdirSync(path, { recursive: true })
@@ -127,6 +138,12 @@ for (const name of files) {
       join(output, name),
       html.replace('<!-- clock modules -->', preloads).replace(marker, () => services + '\n    ' + analytics),
     )
+  } else if (name.startsWith('seasons/starter/')) {
+    // Bake in matches so the first view needs no extra network round trip.
+    const pack = JSON.parse(gunzipSync(readFileSync(join(root, name))))
+    pack.view = await enrichView(pack.view, new AbortController().signal, url =>
+      JSON.parse(gunzipSync(readFileSync(url))))
+    writeFileSync(join(output, name), gzipSync(JSON.stringify(pack)))
   } else copyFileSync(join(root, name), join(output, name))
 }
 console.log('Prepared ' + files.length + ' static files in dist/. Nothing was published.')

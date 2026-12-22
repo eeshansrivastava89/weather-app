@@ -6,6 +6,7 @@ export function freshAir(series, place, now = Date.now()) {
   const age = now - Date.parse(series?.fetched)
   if (
     !(age >= 0 && age < 3600000) ||
+    series.historyOnly ||
     series.point?.latitude !== place.latitude ||
     series.point.longitude !== place.longitude ||
     !series.timezone ||
@@ -28,6 +29,30 @@ function rememberAir(api, data) {
   } catch {} // Storage can be blocked or full.
 }
 
+// An old archive still holds valid completed days. Never carry a current
+// report or a forecast noon into another hour or across local midnight.
+export function completedAir(series, place, now = Date.now()) {
+  const age = now - Date.parse(series?.fetched)
+  if (
+    !(age >= 0 && age < 7 * 86400000) ||
+    !series.timezone ||
+    !series.hours ||
+    series.point?.latitude !== place.latitude ||
+    series.point.longitude !== place.longitude
+  )
+    return null
+  try {
+    const through = new Intl.DateTimeFormat('sv-SE', { timeZone: series.timezone }).format(now)
+    if (!series.through || series.through > through) return null
+    const hours = Object.fromEntries(
+      Object.entries(series.hours).filter(([date]) => date.endsWith('T12:00') && date.slice(0, 10) < series.through),
+    )
+    const { point, timezone, fetched, elevation } = series
+    if (Object.keys(hours).length) return { point, timezone, fetched, elevation, hours, through, historyOnly: true }
+  } catch {} // Invalid local data cannot supply history.
+  return null
+}
+
 export async function airFor(place, signal, prior) {
   const api = endpoint('air')
   if (!api || signal.aborted) return null
@@ -38,16 +63,18 @@ export async function airFor(place, signal, prior) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(slot))
     if (saved?.api === api && freshAir(saved.data, place)) return saved.data
-    if (saved) sessionStorage.removeItem(slot)
+    if (saved?.api === api && completedAir(saved.data, place)) prior ??= saved.data
+    else if (saved) sessionStorage.removeItem(slot)
   } catch {} // Continue with the shared endpoint.
   try {
-    const response = await sharedRequest(api, place, signal, 41000)
+    const response = await sharedRequest(api, place, signal, 54000)
     const data = await (await unpack(response)).json()
-    if (!freshAir(data, place) || signal.aborted) return null
+    if (signal.aborted) return null
+    if (!freshAir(data, place)) return completedAir(prior, place)
     rememberAir(api, data)
     return data
   } catch {
-    return null
+    return signal.aborted ? null : completedAir(prior, place)
   }
 }
 
@@ -80,6 +107,10 @@ export function airNote(air, metric) {
         (report.limit ? 'at least ' : '') +
         length(report.visibility, metric) +
         ' visibility.',
+    air.stationWeight != null &&
+      (air.modelVisibility == null
+        ? 'The drawing softens the station effect with distance.'
+        : 'The drawing also uses local modeled visibility of ' + length(air.modelVisibility, metric) + '.'),
     air.source === 'model' &&
       'The scene uses modeled visibility of ' +
         length(air.visibility, metric) +
