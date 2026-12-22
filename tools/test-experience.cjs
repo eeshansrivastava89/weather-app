@@ -180,57 +180,92 @@ async function run(engine, output) {
     }
     if (process.argv.includes('--demo')) {
       deliverArchive()
+      await page.addInitScript(() => {
+        // No sound leaves the test. Offer a remote default first.
+        window.lines = []
+        const synth = {
+          getVoices: () => [
+            { lang: 'en-US', localService: false, default: true },
+            { lang: 'en-US', localService: true },
+          ],
+          addEventListener() {},
+          speak(line) {
+            if (!line.voice?.localService) throw Error('Unexpected voice')
+            window.lines.push(line.text)
+            this.timer = setTimeout(() => line.onend(), 600)
+          },
+          cancel() { clearTimeout(this.timer) },
+        }
+        Object.defineProperty(window, 'speechSynthesis', { value: synth })
+        Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {
+          constructor(text) { this.text = text }
+        } })
+      })
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await page.goto(site + '/')
       await page.waitForSelector('#invitation')
       await page.waitForTimeout(1900)
       await capture('splash')
       await ready()
-      await page.waitForTimeout(500)
       await capture('guide')
       for (const width of [320, 360, 390, 400, 844, 1250]) {
         await page.setViewportSize({width, height: width < 390 ? 640 : width === 844 ? 390 : 844})
-        await page.waitForTimeout(350)
+        await page.waitForTimeout(210)
         await capture('guide-' + width)
         assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth &&
           document.querySelector('#showArt').getBoundingClientRect().right <= innerWidth &&
-          document.querySelector('#advance').getBoundingClientRect().bottom <= innerHeight), 'layout ' + width)
+          document.querySelector('#exitGuide').getBoundingClientRect().bottom <= innerHeight), 'layout ' + width)
       }
       await page.setViewportSize({width:390,height:844})
-      await page.locator('#advance').tap()
-      await page.waitForSelector('.demo-pin')
-      await capture('pin')
-      await page.locator('#advance').tap()
-      await page.waitForSelector('#comparison:not([hidden])')
-      await page.waitForTimeout(800)
-      await capture('story')
-      await page.locator('#advance').tap()
-      await page.waitForSelector('#sheet canvas')
-      await page.waitForTimeout(850)
-      await capture('demo-card')
-      await page.locator('#artBack').tap()
-      await page.waitForSelector('#gallery',{state:'hidden'})
+      async function finish() {
+        await page.waitForSelector('#comparison:not([hidden])')
+        await page.waitForTimeout(900)
+        await capture('story-' + await page.locator('#city').textContent())
+        const title = await page.locator('#headline').textContent()
+        const card = page.locator('#demoPrint canvas')
+        await card.waitFor()
+        assert.ok((await card.getAttribute('aria-label')).includes(title))
+        await page.waitForTimeout(850)
+        await capture('demo-card')
+        await page.waitForSelector('#guide', {state:'hidden'})
+        assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '365')
+        assert.equal(await page.locator('#gallery[open], #demoPrint canvas, .demo-pin').count(), 0)
+        assert.equal(await page.evaluate(() => location.hash), '')
+      }
+      await finish()
+      assert.deepEqual(await page.evaluate(() => window.lines), [])
       await page.reload()
       await ready()
       assert.ok(await page.locator('#guide').isHidden())
       await page.locator('#demo').tap()
-      await page.waitForSelector('#invitation')
-      await page.locator('#skipIntro').tap()
       await ready()
-      assert.equal(await page.locator('#city').textContent(),'Seattle')
-      assert.ok(await page.locator('#guide').isHidden())
+      assert.equal(await page.locator('#city').textContent(), 'Seattle')
+      await finish()
+      const lines = await page.evaluate(() => window.lines)
+      assert.equal(lines.length, 5)
+      assert.match(lines[1], /Seattle.*55 degrees Fahrenheit/)
+      assert.match(lines[4], /postcard from Seattle/)
+      assert.equal(await page.evaluate(() => localStorage.getItem('weather.last-place')), null)
+      assert.equal(await page.evaluate(() => window.events.some(e =>
+        ['location_explored','story_opened','postcard_created','date_examined','replay_started'].includes(e.event))), false)
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.locator('#demo').tap()
+      await page.locator('#voice').tap()
       await ready()
-      await page.waitForSelector('#guide')
-      await page.locator('#advance').press('Enter')
+      assert.equal(await page.locator('#voice').getAttribute('aria-pressed'), 'false')
+      await page.locator('#voice').tap()
       await page.waitForSelector('.demo-pin')
       await page.keyboard.press('Escape')
       assert.ok(await page.locator('#guide').isHidden())
-      assert.equal(await page.evaluate(() => localStorage.getItem('weather.last-place')), null)
-      assert.equal(await page.evaluate(() => window.events.some(e=>e.event==='location_explored')),false)
+      await page.locator('#demo').tap()
+      await page.locator('#skipIntro').tap()
+      await ready()
+      assert.ok(await page.locator('#guide').isHidden())
+      await page.waitForTimeout(3600)
+      assert.equal(await page.locator('#comparison:not([hidden]), #demoPrint canvas').count(), 0)
       assert.deepEqual(errors, [])
-      console.log(name,'demo passed')
+      assert.deepEqual(unexpected, [])
+      console.log(name, 'automatic demo passed', lines)
       return
     }
     await checkColdCards(browser, now, intercept, errors)

@@ -65,8 +65,17 @@
         <strong id="arrivalCity"></strong>
         <span id="arrivalNote"></span>
       </div>
-      <button id="skipIntro" hidden>Skip intro →</button>
-      <button id="changeCity" hidden>Change city</button>
+      <div id="introActions">
+        <button id="voice" hidden aria-label="Narration" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 9h4l5-4v14l-5-4H3z"/>
+            <path class="waves" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/>
+            <path class="quiet" d="m16 10 5 5m0-5-5 5"/>
+          </svg>
+        </button>
+        <button id="skipIntro" hidden>Skip demo →</button>
+        <button id="changeCity" hidden>Change city</button>
+      </div>
     </section>
     <header>
       <div class="wrap bar">
@@ -84,7 +93,7 @@
           </div>
         </div>
         <div class="prefs">
-          <button id="demo" title="Take a guided tour in Seattle">Demo</button>
+          <button id="demo" title="Play the Seattle demo">Demo</button>
           <button id="units" aria-label="Change temperature unit"><span>°F</span> / <span>°C</span></button>
           <button id="theme" aria-label="Switch color theme">
             <svg
@@ -162,12 +171,13 @@
             <button id="dismissStory" aria-label="Close comparison" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8m0-8-8 8"/></svg>
             </button>
+            <div id="demoPrint" hidden></div>
             <div id="stops" role="group" aria-label="Replay highlights" hidden></div>
           </div>
           <figcaption>
             <div id="guide" hidden>
               <div aria-live="polite"><small id="step"></small><span id="tip"></span></div>
-              <button id="advance"></button>
+
               <button id="exitGuide" aria-label="Exit demo">×</button>
             </div>
             <div id="transport">

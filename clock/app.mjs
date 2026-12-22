@@ -237,7 +237,7 @@ async function load(place, refresh = false, source = 'initial') {
   const { signal } = controller
   const intro = demo || (!data && !returning && source === 'initial' && firstVisit())
   const arrival = !fromCard && (!refresh || !data || locationKey(place) !== locationKey(data.place))
-    ? welcomeView.start(escapeName(place.place ?? place.zip), intro, signal) : null
+    ? welcomeView.start(escapeName(place.place ?? place.zip), intro, signal, demo) : null
   let fallback
   loading = true
   $('#story').setAttribute('aria-busy', 'true')
@@ -322,14 +322,15 @@ async function load(place, refresh = false, source = 'initial') {
       metrics?.action('place_resumed')
     metrics?.rendered(key, result.days.length, result.complete, false, year.place)
     await arrival?.reveal({
-      stops: geo.stops, current: index, rows: geo.rows,
+      city: escapeName(place.place), stops: geo.stops, rows: geo.rows,
+      current: data.weather?.current, stale: data.stale, metric,
       turn: setDay,
       open(stop) {
         highlight = stop
         index = stop.index
         showDay()
       },
-      card: () => $('#showArt').click(),
+      card: () => paintCard(frameAt(year, data.days[index].date, { story: !!highlight }), { dark, metric, wide }, geo),
     })
     signal.throwIfAborted()
     finishCard()

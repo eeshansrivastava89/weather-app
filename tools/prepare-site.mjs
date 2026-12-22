@@ -22,6 +22,7 @@ const files = [
   'clock/clock.css',
   'clock/app.mjs',
   'clock/welcome.mjs',
+  'clock/narrator.mjs',
   'clock/weather.mjs',
   'clock/shared.mjs',
   'clock/dial.mjs',
