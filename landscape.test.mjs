@@ -335,3 +335,42 @@ test('the compact directory reconstructs the pinned BigTIFF offsets and skips th
     assert.deepEqual(requests, ranges)
   }
 })
+
+test('a transient height lookup shares the map retry without bypassing version checks or cooldowns', async () => {
+  const { mapReader } = await import('./worker/landscape.mjs')
+  const { heightGrid, heightURL, heightTag } = await import('./seasons/height-grid.mjs')
+  const { gridSample } = await import('./test/map-samples.mjs')
+  for (const failure of ['transport', 502, 429, 'version']) {
+    const ranges = []
+    const read = gridSample(12)
+    let vectors = 0
+    const get = mapReader(null, async (url, opts) => {
+      if (url !== heightURL) {
+        vectors++
+        return new Response(null, { status: 502 })
+      }
+      const range = opts.headers.Range
+      ranges.push(range)
+      if (ranges.length === 1) {
+        if (failure === 'transport') throw Error('reset')
+        if (typeof failure === 'number') return new Response(null, { status: failure })
+      }
+      const bytes = read(range)
+      return new Response(bytes, {
+        status: 206,
+        headers: { etag: failure === 'version' ? 'other' : heightTag, 'content-length': String(bytes.length) },
+      })
+    })
+    const signal = new AbortController().signal
+    const grid = await heightGrid(query.point, signal, get)
+    if (failure === 429 || failure === 'version') {
+      assert.equal(grid, null)
+      assert.equal(ranges.length, 1)
+    } else {
+      assert.equal(grid(0, 0), 12)
+      assert.equal(ranges[1], ranges[0])
+      assert.equal((await get('https://tiles.openfreemap.org/planet', { signal })).status, 502)
+      assert.equal(vectors, 1)
+    }
+  }
+})

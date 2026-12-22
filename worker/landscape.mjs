@@ -4,6 +4,7 @@ import { coordinates } from './point.mjs'
 import { landscapeFor } from '../seasons/year.mjs'
 import { pngPixels } from './png.mjs'
 import { tileStore, recoveryBody } from './map-layers.mjs'
+import { heightURL } from '../seasons/height-grid.mjs'
 import { heightDirectory } from './height-directory.mjs'
 import { mapLifetime } from '../seasons/ground.mjs'
 
@@ -28,7 +29,10 @@ export function mapReader(counts, read = fetch, stallMs = 6000, cooldowns = new 
     const cover = source.startsWith('https://mapproxy.terrascope.be/mapproxy/')
     const terrain = source.startsWith('https://s3.amazonaws.com/elevation-tiles-prod/')
     const vector = source.startsWith('https://tiles.openfreemap.org/planet')
-    const eligible = cover || terrain || vector
+    // Retry the exact pinned range on transport or gateway failure only.
+    // The height sampler still rejects wrong versions and invalid ranges.
+    const height = source === heightURL && !!options.headers?.Range
+    const eligible = cover || terrain || vector || height
     const host = eligible && new URL(source).hostname
     const { signal } = options
     if (cooldowns.has(host)) throw Error('Map provider cooling down')
