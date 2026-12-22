@@ -195,3 +195,78 @@ test('a deliberate story carries over to the next distinct usable location only 
   assert.equal(count('story_transferred'), 1)
   assert.ok(!JSON.stringify(events).includes(key))
 })
+
+const origin = { name: 'São Paulo, Brazil', latitude: -23.55, longitude: -46.63 }
+const other = { name: 'Tokyo, Japan', latitude: 35.68, longitude: 139.7 }
+const link = { entry: 'link', wide: true, shareId: '00112233-4455-4677-8899-aabbccddeeff' }
+const child = '12345678-abcd-4000-a000-112233445566'
+
+test('only deliberate exploration of a distinct city with usable history counts, once', (t) => {
+  const { tracker, count, events } = scenario(t)
+  tracker.postcard({ place: origin, story: { kind: 'green' } }, link)
+  tracker.toClock()
+  tracker.toClock()
+  assert.equal(count('postcard_to_clock'), 1)
+  function load(place, source, count = 365, pending = false) {
+    tracker.begin(source)
+    tracker.rendered(place.name, count, true, pending, place)
+  }
+  load(other, 'initial')
+  load(other, 'search', 1, true)
+  load(origin, 'recent')
+  load({ ...origin, name: 'Sao Paulo, SP', latitude: -23.49 }, 'zip')
+  load({ ...origin, name: 'Alias' }, 'suggestion')
+  assert.equal(count('postcard_city_explored'), 0)
+  load(other, 'search', 92, true)
+  tracker.rendered(other.name, 365, true, false, other)
+  load(other, 'recent')
+  assert.equal(count('postcard_city_explored'), 1)
+  const row = events.find((e) => e.event === 'postcard_city_explored')
+  assert.deepEqual(row, {
+    event: 'postcard_city_explored',
+    kind: 'green',
+    orientation: 'landscape',
+    share_id: link.shareId,
+    input: 'search',
+  })
+  const card = tracker.postcard({ place: other }, {})
+  card.request(child, 'native')('copy')
+  assert.equal(events.at(-1).event, 'postcard_reshared')
+  assert.equal(events.at(-1).method, 'copy')
+  assert.equal(events.at(-1).parent_share_id, link.shareId)
+  assert.equal(events.at(-1).relation, 'other')
+  assert.doesNotMatch(JSON.stringify(events), /Paulo|Tokyo|23\.55|139\.7/)
+})
+
+test('expiry, reset and a new link break attribution even while a share sheet is open', (t) => {
+  const { tracker, events, count, tick } = scenario(t)
+  for (const end of [() => tick(1800001), tracker.reset, tracker.followLink]) {
+    tracker.postcard({ place: origin }, link)
+    tracker.toClock()
+    const complete = tracker.postcard({ place: origin }, {}).request(child, 'native')
+    end()
+    complete('native')
+    assert.equal(events.at(-1).event, 'postcard_shared')
+    assert.equal(events.at(-1).parent_share_id, undefined)
+    tracker.begin('zip')
+    tracker.rendered('b', 365, true, false, other)
+  }
+  assert.equal(count('postcard_reshared'), 0)
+  assert.equal(count('postcard_city_explored'), 0)
+})
+
+test('direct forwarding, self-opens and unattributed links cannot become a new creator', (t) => {
+  const { tracker, count } = scenario(t)
+  const card = tracker.postcard({ place: origin }, link)
+  card.request(child, 'native')('native')
+  tracker.followLink()
+  tracker.postcard({ place: origin }, { ...link, shareId: child })
+  tracker.postcard({ place: origin }, { entry: 'link' })
+  tracker.postcard({ place: origin }, { entry: 'history' })
+  tracker.toClock()
+  assert.equal(count('postcard_received'), 1)
+  assert.equal(count('postcard_shared'), 1)
+  assert.equal(count('postcard_created'), 0)
+  assert.equal(count('postcard_to_clock'), 0)
+  assert.equal(count('postcard_reshared'), 0)
+})

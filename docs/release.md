@@ -12,6 +12,8 @@ Verify the [public input files](../README.md#rebuilding-public-inputs) include t
 
 Check [the three artwork outputs](../README.md#render-the-same-day-outside-the-clock) with one saved year. Scrub away and back offline. Compare an identical frame at the same size, pixel ratio, reserved space, theme and elapsed seconds. Check two mounted views, resize, reduced motion, pause and cleanup. Export a PNG and check its readable date, units, credits and missing data. Test on a physical phone before release. Keep personal scenes and generated editions outside `dist/`.
 
+Check that the browser requests each preloaded module once, markers accept taps during assembly and pending history never exposes provisional stories. Reload a shared postcard in the same tab and verify reuse of the fresh archive. Compare tap-to-frame and stepping frame times as well as JavaScript duration. Test on a physical phone before drawing conclusions about device performance.
+
 ## Shared weather and landscape release gates
 
 The Worker config enables the five weather and landscape routes plus structured usage events. GitHub Actions builds with `WEATHER_SHARED_API=true`. The [local emulator](../tools/landscape-preview.cjs) points the same five meta tags at loopback. Leave the variable unset in local previews.
@@ -52,6 +54,8 @@ Verify that the production browser loads `/static/array.js` from the proxy and t
 Before release, run the [offline browser checks](../README.md#tests-and-static-build). Confirm the local preview and standalone files load no analytics. For a separately approved production check, inspect the actual SDK payloads for the root hostname, session IDs and expected event sequence. Reject city names, ZIPs, coordinates, selected dates, raw errors, search text, referrers, nested person updates, session recordings and autocapture. Check that a blocked script leaves the clock usable.
 
 Choose a place. Stop on two past dates at least 90 days apart for two seconds each. Expect two `date_examined` events, one `season_compared`, then `location_explored` with `transfer = other` for a different place. Passive replay must produce no comparisons. Verify `export_requested` distinguishes PNG and scene requests. Exclude smoke tests from the user study.
+
+Run the [postcard checks](postcards.md#reproduce-the-report) with separate sender, recipient and onward recipient profiles. After an approved release, check the eight events in PostHog. Match the two distinct link IDs through the middle visitor. Verify that direct forwarding, a canceled share and a self-open cannot complete the loop. Exclude the test sessions from reporting.
 
 ## Before publishing
 

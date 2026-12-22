@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { airAt, atmosphere, streetDepth, transmission } from './air.mjs'
-import { airReading, airNote } from '../clock/air.mjs'
+import { airFor, airReading, airNote, freshAir } from '../clock/air.mjs'
+import { gzipSync } from 'node:zlib'
 import { skyline } from './terrain.mjs'
 import { airQuery, airHit, fetchAir, modelRows, nearby, reports } from '../worker/air.mjs'
 import { shiftDate } from '../clock/feed.mjs'
@@ -140,6 +141,99 @@ test('particle samples pair by timestamp and units, with no shift or zero fill',
   assert.equal(rows[noon].dust, null)
   assert.equal(modelRows(doc, { ...aerosol, timezone: 'Asia/Kolkata' }, day)[noon].pm, null)
   assert.throws(() => modelRows({ ...doc, hourly_units: { visibility: 'km' } }, aerosol, day))
+})
+
+test('the tab obeys the same expiry as the Worker, including local midnight and future timestamps', () => {
+  const record = { ...series, point, fetched: new Date(now).toISOString() }
+  for (const age of [-1, 0, 3599999, 3600000])
+    assert.equal(freshAir(record, point, now + age), airHit(record, now + age))
+  const late = { ...record, timezone: 'Asia/Kathmandu', fetched: day + 'T18:14:00Z' }
+  assert.ok(freshAir(late, point, Date.parse(late.fetched)))
+  assert.ok(!freshAir(late, point, Date.parse(late.fetched) + 60000))
+  assert.ok(!freshAir(record, { ...point, longitude: point.longitude + 0.00001 }, now))
+  assert.ok(!freshAir({ ...record, timezone: 'invalid' }, point, now))
+})
+
+test('reload reuses only the matching fresh archive and falls back cleanly without storage', async (t) => {
+  let saved,
+    calls = 0,
+    api = 'https://weather.test/v1/air'
+  globalThis.document = { querySelector: () => ({ content: api }) }
+  globalThis.location = { href: 'https://weather.test/' }
+  globalThis.sessionStorage = {
+    getItem: () => saved ?? null,
+    setItem: (_, data) => {
+      saved = data
+    },
+    removeItem: () => {
+      saved = undefined
+    },
+  }
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.sessionStorage
+    delete globalThis.location
+  })
+  const place = { ...point, place: 'Private place', zip: '00000' }
+  const record = { ...series, point, fetched: new Date(now).toISOString() }
+  const { signal } = new AbortController()
+  let time = now
+  t.mock.method(Date, 'now', () => time)
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++
+    return new Response(gzipSync(JSON.stringify(record)))
+  })
+  assert.deepEqual(await airFor(place, signal), record)
+  assert.doesNotMatch(saved, /Private place|zip/)
+  time += 3599999
+  assert.deepEqual(await airFor(place, signal), record)
+  assert.equal(calls, 1)
+  time++
+  assert.equal(await airFor(place, signal), null)
+  assert.equal(calls, 2)
+  time = now
+  saved = 'bad JSON'
+  assert.deepEqual(await airFor(place, signal), record)
+  api += '-different'
+  assert.deepEqual(await airFor(place, signal), record)
+  assert.equal(await airFor({ ...place, latitude: 0 }, signal), null)
+  delete globalThis.sessionStorage
+  assert.deepEqual(await airFor(place, signal), record)
+  assert.equal(await airFor(place, AbortSignal.abort()), null)
+  assert.equal(calls, 6)
+})
+
+test('station request starts before aerosols resolve, after weather validation, with one call per source', async () => {
+  const calls = []
+  const particles = Promise.withResolvers()
+  const source = async (url) => {
+    if (url.includes('air-quality')) {
+      calls.push('particles')
+      return particles.promise
+    }
+    calls.push('weather')
+    return sample(364)
+  }
+  const observe = async () => {
+    calls.push('station')
+    return 'SLC,2026-01-14 12:00,1,HZ,64,0'
+  }
+  const result = fetchAir({ point }, null, source, observe, now)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(calls, ['weather', 'particles', 'station'])
+  particles.resolve({
+    timezone: 'UTC',
+    hourly: { time: [noon], dust: [7] },
+    hourly_units: { time: 'iso8601', dust: 'μg/m³' },
+  })
+  const data = await result
+  assert.equal(data.hours[noon].dust, 7)
+  assert.equal(data.hours[noon].report.id, 'SLC')
+  await assert.rejects(
+    fetchAir({ point }, null, async () => sample(1), observe, now),
+    /Missing air history/,
+  )
+  assert.equal(calls.length, 3)
 })
 
 test('rolling cache refreshes the overlap, drops old days and handles a station outage', async () => {

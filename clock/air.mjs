@@ -1,31 +1,54 @@
 import { endpoint, sharedRequest, unpack } from './shared.mjs'
 
-// This layer is optional and shared only. A failed history request must not
-// fan out into another year of direct provider calls for every visitor.
+// The Worker refreshes hourly and at midnight at the selected point.
+// Reuse the original fetch timestamp. Reading a stored copy never extends it.
+export function freshAir(series, place, now = Date.now()) {
+  const age = now - Date.parse(series?.fetched)
+  if (
+    !(age >= 0 && age < 3600000) ||
+    series.point?.latitude !== place.latitude ||
+    series.point.longitude !== place.longitude ||
+    !series.timezone ||
+    !series.hours
+  )
+    return false
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: series.timezone }).format(now) === series.through
+  } catch {
+    return false
+  }
+}
+
+// A single tab-local copy survives reloads without another persistent
+// location history. The in-memory year cache handles ordinary city switches.
+const slot = 'weather.air-v3'
+function rememberAir(api, data) {
+  try {
+    if (data.hours[data.through + 'T12:00']) sessionStorage.setItem(slot, JSON.stringify({ api, data }))
+  } catch {} // Storage can be blocked or full.
+}
+
 export async function airFor(place, signal, prior) {
   const api = endpoint('air')
-  if (!api) return null
+  if (!api || signal.aborted) return null
+  if (freshAir(prior, place)) {
+    rememberAir(api, prior)
+    return prior
+  }
   try {
-    if (
-      prior?.point?.latitude === place.latitude &&
-      prior.point.longitude === place.longitude &&
-      Date.parse(prior.fetched) <= Date.now() &&
-      Date.now() - Date.parse(prior.fetched) < 3600000 &&
-      new Intl.DateTimeFormat('sv-SE', { timeZone: prior.timezone }).format(new Date()) === prior.through
-    )
-      return prior
+    const saved = JSON.parse(sessionStorage.getItem(slot))
+    if (saved?.api === api && freshAir(saved.data, place)) return saved.data
+    if (saved) sessionStorage.removeItem(slot)
+  } catch {} // Continue with the shared endpoint.
+  try {
     const response = await sharedRequest(api, place, signal, 41000)
     const data = await (await unpack(response)).json()
-    if (
-      data.point?.latitude === place.latitude &&
-      data.point?.longitude === place.longitude &&
-      data.hours &&
-      data.timezone &&
-      Date.parse(data.fetched) <= Date.now()
-    )
-      return data
-  } catch {}
-  return null
+    if (!freshAir(data, place) || signal.aborted) return null
+    rememberAir(api, data)
+    return data
+  } catch {
+    return null
+  }
 }
 
 function length(m, metric) {

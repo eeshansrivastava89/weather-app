@@ -150,3 +150,56 @@ test('story and search telemetry drops locations, dates, free text and invalid c
   assert.deepEqual({ ...posthog[1][2] }, { input: 'marker', mode: 'held' })
   for (const event of posthog.slice(2)) assert.deepEqual({ ...event[2] }, {})
 })
+
+test('postcard attribution accepts only scoped UUIDs and explicit card properties at both gates', () => {
+  const { capture, posthog } = browser('weather.eeshans.com')
+  const filter = posthog._i[0][1].before_send
+  const incoming = '00112233-4455-4677-8899-aabbccddeeff'
+  const outgoing = '12345678-abcd-4000-a000-112233445566'
+  const expected = {
+    orientation: 'portrait',
+    kind: 'ridge',
+    entry: 'clock',
+    method: 'copy',
+    share_id: outgoing,
+    parent_share_id: incoming,
+    relation: 'other',
+  }
+  const noisy = {
+    ...expected,
+    lat: 40,
+    lon: 8,
+    city: 'Delhi',
+    date: '2026-01-01',
+    url: '#postcard=private',
+    $current_url: '?zip=01234',
+    $set: { query: 'Delhi' },
+  }
+  capture('postcard_reshared', noisy)
+  assert.deepEqual({ ...posthog[0][2] }, expected)
+  const event = filter({ event: 'postcard_reshared', properties: noisy })
+  assert.equal(event.properties.parent_share_id, incoming)
+  assert.equal(event.properties.share_id, outgoing)
+  assert.doesNotMatch(JSON.stringify(event), /Delhi|01234|private|2026-|lat"|lon"/)
+  for (const bad of [
+    { share_id: 'a secret' },
+    { share_id: [outgoing] },
+    { share_id: incoming },
+    { parent_share_id: undefined },
+    { relation: 'postcode' },
+    { entry: 'link' },
+    { method: 'messenger' },
+    { kind: 'private' },
+  ]) {
+    capture('postcard_reshared', { ...noisy, ...bad })
+    assert.equal(filter({ event: 'postcard_reshared', properties: { ...noisy, ...bad } }), null)
+  }
+  assert.equal(posthog.length, 1)
+  capture('postcard_received', noisy)
+  assert.deepEqual({ ...posthog[1][2] }, { kind: 'ridge', orientation: 'portrait', share_id: outgoing })
+  capture('postcard_shared', { ...expected, share_id: undefined })
+  capture('postcard_received', { ...expected, share_id: undefined })
+  assert.equal(posthog.length, 2)
+  capture('clock_ready', { ...noisy, history: 'full', load: 'under_1s' })
+  assert.deepEqual({ ...posthog[2][2] }, { history: 'full', load: 'under_1s' })
+})

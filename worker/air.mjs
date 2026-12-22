@@ -102,6 +102,12 @@ function temperatures(doc) {
 }
 
 export function modelRows(doc, aerosol, through) {
+  const hours = weatherRows(doc, through)
+  addParticles(hours, aerosol, doc.timezone)
+  return hours
+}
+
+function weatherRows(doc, through) {
   const hours = {}
   const w = doc.hourly,
     u = doc.hourly_units
@@ -113,16 +119,10 @@ export function modelRows(doc, aerosol, through) {
   )
     throw Error('Invalid visibility feed')
   const daily = temperatures(doc)
-  const a = aerosol && aerosol.timezone === doc.timezone ? aerosol.hourly : null
-  const units = aerosol?.hourly_units
-  const index = new Map()
-  if (units?.time === 'iso8601' && Array.isArray(a?.time)) a.time.forEach((t, i) => index.set(t, i))
   for (const [i, time] of w.time.entries()) {
     if (!/^\d{4}-\d\d-\d\dT([01]\d|2[0-3]):00$/.test(time)) continue
     const day = time.slice(0, 10)
     if (day > through || (day !== through && !time.endsWith('T12:00'))) continue
-    const j = index.get(time)
-    const particle = (key, unit, max) => (j != null && units[key] === unit ? valid(a[key]?.[j], max) : null)
     hours[time] = {
       ...(day < through && daily.has(day) ? { temperature: daily.get(day) } : {}),
       cloud: u.cloud_cover === '%' ? valid(w.cloud_cover?.[i], 100) : null,
@@ -132,12 +132,23 @@ export function modelRows(doc, aerosol, through) {
       wind: u.wind_speed_10m === 'km/h' ? valid(w.wind_speed_10m?.[i], 500) : null,
       layer: u.boundary_layer_height === 'm' ? valid(w.boundary_layer_height?.[i], 15000) : null,
       code: u.weather_code === 'wmo code' ? valid(w.weather_code?.[i], 99) : null,
-      pm: particle('pm2_5', 'μg/m³', 10000),
-      dust: particle('dust', 'μg/m³', 50000),
-      aod: particle('aerosol_optical_depth', '', 20),
     }
   }
   return hours
+}
+
+function addParticles(hours, aerosol, timezone) {
+  const a = aerosol && aerosol.timezone === timezone ? aerosol.hourly : null
+  const units = aerosol?.hourly_units
+  const index = new Map()
+  if (units?.time === 'iso8601' && Array.isArray(a?.time)) a.time.forEach((t, i) => index.set(t, i))
+  for (const [time, row] of Object.entries(hours)) {
+    const j = index.get(time)
+    const particle = (key, unit, max) => (j != null && units[key] === unit ? valid(a[key]?.[j], max) : null)
+    row.pm = particle('pm2_5', 'μg/m³', 10000)
+    row.dust = particle('dust', 'μg/m³', 50000)
+    row.aod = particle('aerosol_optical_depth', '', 20)
+  }
 }
 
 // Reuse completed noons. Refresh yesterday and today and fill any intervening days.
@@ -153,27 +164,32 @@ export async function fetchAir({ point }, previous, upstream, observe, now = Dat
   const past = elapsed >= 0 ? Math.min(364, 1 + Math.floor(elapsed / 86400000)) : 364
   const query = new URLSearchParams({ ...point, timezone: 'auto', past_days: past, forecast_days: 1 })
   const options = { redirect: 'manual', signal: AbortSignal.timeout(25000) }
-  const [doc, aerosol] = await Promise.all([
-    upstream(
-      weather +
-        '?hourly=visibility,relative_humidity_2m,wind_speed_10m,weather_code,boundary_layer_height,cloud_cover,precipitation&daily=temperature_2m_min,temperature_2m_mean,temperature_2m_max&' +
-        query,
-      options,
-    ),
-    upstream(particles + '?hourly=pm2_5,dust,aerosol_optical_depth&domains=cams_global&' + query, {
+  const weatherRequest = upstream(
+    weather +
+      '?hourly=visibility,relative_humidity_2m,wind_speed_10m,weather_code,boundary_layer_height,cloud_cover,precipitation&daily=temperature_2m_min,temperature_2m_mean,temperature_2m_max&' +
+      query,
+    options,
+  )
+  const aerosolRequest = upstream(
+    particles + '?hourly=pm2_5,dust,aerosol_optical_depth&domains=cams_global&' + query,
+    {
       ...options,
       signal: AbortSignal.timeout(12000),
-    }).catch(() => null),
-  ])
+    },
+  ).catch(() => null)
+  const doc = await weatherRequest
   const timezone = doc.timezone
   if (!timezone) throw Error('Missing local time zone')
   const through = clock(timezone)(now).slice(0, 10)
-  const hours = modelRows(doc, aerosol, through)
+  const hours = weatherRows(doc, through)
   if (!hours[through + 'T12:00'] || Object.keys(hours).length < past + 1) throw Error('Missing air history')
   const sites = nearby(point, doc.elevation)
   const first = shiftDate(through, -364)
   let latest
   let stationRetry = false
+  // Only validated weather supplies the station elevation. Once we have it,
+  // stations and aerosols are independent. Keep both original rate gates.
+  let stationRequest
   if (sites.length) {
     const date = (ms) => new Date(ms).toISOString().slice(0, 19) + 'Z'
     const url =
@@ -191,7 +207,11 @@ export async function fetchAir({ point }, previous, upstream, observe, now = Dat
         missing: 'M',
         report_type: 3,
       })
-    const csv = await observe(url).catch(() => null)
+    stationRequest = observe(url).catch(() => null)
+  }
+  const [aerosol, csv] = await Promise.all([aerosolRequest, stationRequest])
+  addParticles(hours, aerosol, timezone)
+  if (sites.length) {
     stationRetry = !csv
     if (csv)
       for (const site of sites) {

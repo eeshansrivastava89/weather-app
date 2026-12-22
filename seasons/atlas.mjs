@@ -134,7 +134,7 @@ function ridges(g, p, s, top, limit, assembly) {
 // Reuse geometry on every date. Canvas paths stay outside the saved scene.
 const outlines = new WeakMap()
 function building(g, p, s, obj, map, focal) {
-  const { c, polygon, line } = g
+  const { c, line } = g
   const { x, y, h, index, seed } = obj
   const plan = map.ground.buildings[index]
   let shape = outlines.get(plan)
@@ -176,7 +176,13 @@ function building(g, p, s, obj, map, focal) {
   const key = p.dark ? 'nightFaces' : 'dayFaces'
   shape[key] ??= shape.faces.map(([a, b, d, e]) => {
     const span = d - a
-    const face = { a, b, d, e }
+    const facade = new Path2D()
+    facade.moveTo(a, b)
+    facade.lineTo(d, e)
+    facade.lineTo(d, e + wall)
+    facade.lineTo(a, b + wall)
+    facade.closePath()
+    const face = { a, b, e, facade }
     if (span < 1.25 || wall < 2) return face
     const cols = industrial || (cool && span < 5) ? 1 : Math.min(8, Math.ceil(span / 2.6))
     for (let j = 1.3; j < wall - 0.5; j += tall ? 2.4 : 3) {
@@ -192,9 +198,10 @@ function building(g, p, s, obj, map, focal) {
     return face
   })
   for (const face of shape[key]) {
-    const { a, b, d, e } = face
+    const { a, b, e } = face
     const light = p.right > 0 ? e < b : e >= b
-    polygon([a, b, d, e, d, e + wall, a, b + wall], light ? lit : shade)
+    c.fillStyle = light ? lit : shade
+    c.fill(face.facade)
     if (!face.unlit && !face.lit) continue
     c.lineWidth = tall ? 0.84 : 0.74
     if (face.unlit) {

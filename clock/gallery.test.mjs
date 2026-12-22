@@ -69,3 +69,14 @@ test('a landscape test link keeps its layout across a redraw', () => {
   assert.equal(hash, '#postcard=2024-02-29&city=seattle&layout=landscape')
   assert.equal(readPostcard(hash, choices).wide, true)
 })
+
+test('a validated share ID is consumed on open, and only a new handoff can add one', () => {
+  const id = '00112233-4455-4677-8899-aabbccddeeff'
+  const base = postcardHash(choices[0], date, { wide: true })
+  const card = readPostcard(base + '&share=' + id, choices)
+  assert.equal(card.shareId, id)
+  assert.equal(postcardHash(card.place, card.date, card), base)
+  for (const bad of ['', '12345', 'London', id + '%0A', id + '&share=' + id, id.replace('-4677', '-3677')]) {
+    assert.deepEqual(readPostcard(base + '&share=' + bad, choices), readPostcard(base, choices))
+  }
+})

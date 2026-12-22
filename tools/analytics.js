@@ -15,11 +15,16 @@
     history: ['short', 'comparable', 'full'],
     load: ['under_1s', '1_3s', '3_10s', 'over_10s'],
   }
+  const signals = ['snow', 'ridge', 'temperature', 'precip', 'visibility', 'green', 'daylight']
+  const inputs = ['suggestion', 'recent', 'search', 'zip']
+  const card = { orientation: ['portrait', 'landscape'], kind: ['none', ...signals] }
+  const entries = ['clock', 'link', 'history']
+  const handoff = { ...card, entry: entries, method: ['native', 'copy'] }
   const events = {
     $pageview: {},
     nav_clicked: { target: ['portfolio'], placement: ['header', 'footer'], source_path: ['/'] },
     clock_ready: loading,
-    location_explored: { ...loading, input: ['suggestion', 'recent', 'search', 'zip'], transfer: ['other', 'none'] },
+    location_explored: { ...loading, input: inputs, transfer: ['other', 'none'] },
     history_loaded: { ...loading, landscape: ['complete', 'partial'] },
     date_examined: { input: ['dial', 'step', 'keyboard', 'pause'] },
     season_compared: { separation: ['90_179', '180_plus'] },
@@ -27,7 +32,7 @@
     search_started: {},
     place_resumed: {},
     story_opened: {
-      kind: ['snow', 'ridge', 'temperature', 'precip', 'visibility', 'green', 'daylight'],
+      kind: signals,
       tier: ['event', 'comparison'],
       input: ['marker', 'pause'],
     },
@@ -36,15 +41,43 @@
     replay_started: {},
     methods_opened: {},
     print_viewed: {},
+    postcard_created: { ...card, entry: ['clock'] },
+    postcard_download_requested: { ...card, entry: entries },
+    postcard_share_requested: handoff,
+    postcard_shared: handoff,
+    postcard_received: card,
+    postcard_to_clock: card,
+    postcard_city_explored: { ...card, input: inputs },
+    postcard_reshared: { ...handoff, entry: ['clock'] },
     export_requested: { format: ['png', 'scene'] },
     experience_error: { category: ['search', 'no_match', 'weather', 'limit', 'history', 'export'] },
   }
+  // The only free-varying postcard values allowed through both filters are
+  // random v4 UUIDs. Never forward the URL, its fragment, or arbitrary text.
+  const shareId = (id) =>
+    typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)
   function categories(name, props) {
     if (!Object.hasOwn(events, name)) return null
     const safe = {}
     for (const [key, values] of Object.entries(events[name])) {
       if (!values.includes(props?.[key])) return null
       safe[key] = props[key]
+    }
+    if (name.startsWith('postcard_')) {
+      if (!['postcard_created', 'postcard_download_requested'].includes(name)) {
+        if (!shareId(props.share_id)) return null
+        safe.share_id = props.share_id
+      }
+      if (safe.entry && (props.parent_share_id !== undefined || name === 'postcard_reshared')) {
+        if (
+          !shareId(props.parent_share_id) ||
+          props.parent_share_id === safe.share_id ||
+          !['same', 'other'].includes(props.relation)
+        )
+          return null
+        safe.parent_share_id = props.parent_share_id
+        safe.relation = props.relation
+      }
     }
     return safe
   }

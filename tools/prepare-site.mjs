@@ -91,10 +91,17 @@ for (const dir of directories) {
   }
 }
 const marker = '<!-- analytics -->'
+// Every shipped module is a static dependency of app.mjs. Discover them in
+// the first HTML response instead of waiting on each level of imports.
+const preloads = files
+  .filter((name) => name.endsWith('.mjs'))
+  .map((name) => `<link rel="modulepreload" href="${name}" />`)
+  .join('\n    ')
 // Only the production workflow points clients at the live Worker.
 const services =
   process.env.WEATHER_SHARED_API === 'true'
-    ? ['current', 'recent', 'power', 'landscape', 'air']
+    ? '<link rel="preconnect" href="https://weather-api.eeshans.com" crossorigin />\n    ' +
+      ['current', 'recent', 'power', 'landscape', 'air']
         .map((kind) => `<meta name="${kind}-api" content="https://weather-api.eeshans.com/v1/${kind}">`)
         .join('\n    ')
     : ''
@@ -118,7 +125,7 @@ for (const name of files) {
     if (!html.includes(marker)) throw Error('Missing analytics placeholder in ' + name)
     writeFileSync(
       join(output, name),
-      html.replace(marker, () => services + '\n    ' + analytics),
+      html.replace('<!-- clock modules -->', preloads).replace(marker, () => services + '\n    ' + analytics),
     )
   } else copyFileSync(join(root, name), join(output, name))
 }

@@ -43,6 +43,8 @@ export function postcardHash(place, date, { metric, dark, story, wide }) {
   return '#' + params
 }
 
+// Fragments are public input. Invalid tracking data must not break a valid card.
+const validId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 export function readPostcard(hash, choices) {
   if (!hash.startsWith('#postcard=') || hash.length > 3000) return null
   const args = new URLSearchParams(hash.slice(1))
@@ -73,7 +75,9 @@ export function readPostcard(hash, choices) {
       return null
     place = { place: name, latitude: Number(lat), longitude: Number(lon) }
   }
+  const ids = args.getAll('share')
   return {
+    ...(ids.length === 1 && validId.test(ids[0]) ? { shareId: ids[0] } : {}),
     date,
     place,
     wide: args.get('layout') === 'landscape',
@@ -124,29 +128,41 @@ export function openGallery(dialog, frame, style, metrics, geo) {
   find('cardTools').hidden = false
   sheet.replaceChildren(card)
   if (!dialog.open) dialog.showModal()
-  metrics?.action('print_viewed')
+  let tracking
+  function viewed() {
+    if (card.isConnected && dialog.open && !document.hidden) tracking = metrics?.postcard(frame, style)
+  }
+  if (document.hidden) document.addEventListener('visibilitychange', viewed, { once: true })
+  else viewed()
   const payload = { title: 'Weather Clock · ' + title, text: 'Greetings from ' + title, url }
   const native = navigator.share && (!navigator.canShare || navigator.canShare(payload))
   share.querySelector('span').textContent = native ? 'Share link' : 'Copy link'
   share.onclick = async () => {
     status.textContent = note
     input.hidden = true
+    // Only the outgoing fragment gets an ID. Each tap starts a new chain,
+    // even when forwarding a received link. Do not delay user activation.
+    const id = globalThis.crypto?.randomUUID?.()
+    const link = id ? url + '&share=' + id : url
+    const complete = id && tracking?.request(id, native ? 'native' : 'copy')
     if (native) {
       try {
-        await navigator.share(payload)
+        await navigator.share({ ...payload, url: link })
+        complete?.('native')
         return
       } catch (error) {
         if (error.name === 'AbortError' || !card.isConnected) return
       }
     }
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(link)
+      complete?.('copy')
       if (card.isConnected) status.textContent = 'Postcard link copied.'
     } catch {
       if (!card.isConnected) return
       status.textContent = 'Select and copy this link.'
       input.hidden = false
-      input.value = url
+      input.value = link
       input.focus()
       input.select()
     }
@@ -155,6 +171,7 @@ export function openGallery(dialog, frame, style, metrics, geo) {
     card.toBlob((blob) => {
       if (blob) {
         save(blob, filename(frame) + (style.wide ? '-landscape.png' : '.png'))
+        tracking?.download()
         metrics?.action('export_requested', { format: 'png' })
       } else {
         metrics?.action('experience_error', { category: 'export' })

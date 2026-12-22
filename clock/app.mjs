@@ -47,7 +47,7 @@ const locationKey = (loc) => [loc.latitude, loc.longitude].join(',')
 const label = (el, s) => (el.textContent = s)
 const escapeName = (s) => s.split(',')[0]
 
-// No loader on local previews. The tracker receives no location label or query.
+// No loader on local previews. Only the in-memory comparison sees the city.
 let dialVisible = true
 const metrics =
   window.weatherCapture &&
@@ -134,7 +134,10 @@ function followCard() {
   play(false)
   interrupt()
   if (!gallery.open) gallery.showModal()
+  const entry = history.state?.fromClock ? 'history' : 'link'
+  if (entry === 'link') metrics?.followLink()
   requestedCard = readPostcard(location.hash, choices)
+  if (requestedCard) requestedCard.entry = entry
   if (!requestedCard)
     return resetCard('This postcard link is incomplete. Return to the clock to choose a city.')
   wide = requestedCard.wide
@@ -148,6 +151,7 @@ function closeCard(event) {
   if (history.state?.fromClock) history.back()
   else {
     history.replaceState(null, '', location.pathname + (wide ? '?postcard=landscape' : ''))
+    metrics?.toClock()
     resetCard()
     gallery.close()
     $('#showArt').focus({ preventScroll: true })
@@ -206,7 +210,7 @@ function endOpening() {
   if (!opening) return
   for (const animation of opening.animations) animation.cancel()
   opening = null
-  $('#story').classList.remove('opening')
+  $('#story').classList.remove('opening', 'placing-rim')
   showDay()
 }
 function interrupt() {
@@ -221,7 +225,7 @@ function beginOpening(days) {
   debut = false
   const animations = []
   opening = { start: performance.now(), reveal: 0, landscape: 0, lastPaint: 0, animations }
-  $('#story').classList.add('opening')
+  $('#story').classList.add('opening', 'placing-rim')
   for (const [selector, delay, transform] of [
     ['#place', 0, 'translateX(-22px)'],
     ['#when', 90, 'translateX(-16px)'],
@@ -244,14 +248,25 @@ function beginOpening(days) {
 }
 function openingFrame(t) {
   const age = Math.max(0, t - opening.start)
-  if (age >= assemblyMs) return endOpening()
+  if (age >= assemblyMs) {
+    endOpening()
+    return true
+  }
+  // Release the rim once, independent of archive arrival. A late, verified
+  // comparison can appear immediately without restarting the opening.
+  if (age >= 400 && !opening.rim) {
+    opening.rim = true
+    $('#story').classList.remove('placing-rim')
+  }
   opening.reveal = age / assemblyMs
-  if (opening.landscape < 1 && (age >= landscapeMs || t - opening.lastPaint >= 30)) {
+  const painting = opening.landscape < 1 && (age >= landscapeMs || t - opening.lastPaint >= 30)
+  if (painting) {
     opening.lastPaint = t
     opening.landscape = Math.min(1, age / landscapeMs)
     scene.paint(frameAt(year, data.days[index].date), dark, elapsed, opening.landscape)
   }
   viz.draw({ geo, index, reveal: opening.reveal })
+  return painting
 }
 async function load(place, refresh = false, source = 'initial') {
   const fromCard = !!requestedCard
@@ -360,7 +375,7 @@ async function load(place, refresh = false, source = 'initial') {
         result.days.length > 1
       )
         metrics?.action('place_resumed')
-      metrics?.rendered(key, result.days.length, result.complete, result.pending)
+      metrics?.rendered(key, result.days.length, result.complete, result.pending, year.place)
       presented = true
       finishCard()
     }
@@ -873,7 +888,7 @@ function showDay(paint = true) {
   if (!paint) return
   const reveal = opening?.reveal ?? 1
   scene.paint(frameAt(year, d.date), dark, reduced.matches ? 0 : elapsed, opening?.landscape ?? 1)
-  if (!opening && !drag && !playing) thumbnail($('#thumbnail'), $('#land'), $('#air'))
+  if (!opening && !drag && !playing) updateThumbnail()
   viz.draw({
     geo,
     index,
@@ -881,6 +896,16 @@ function showDay(paint = true) {
     comparing: highlight && highlight.values.length / 2,
     replayFrom: playing?.from,
   })
+}
+// Copying two full-size GPU canvases can force a synchronous readback.
+// Coalesce repeated steps. Opening a postcard always renders the selected
+// day directly from the scene, independently of this small preview.
+let thumbnailTimer
+function updateThumbnail() {
+  clearTimeout(thumbnailTimer)
+  thumbnailTimer = setTimeout(() => {
+    if (!opening && !drag && (!playing || highlight)) thumbnail($('#thumbnail'), $('#land'), $('#air'))
+  }, 90)
 }
 function setDay(i) {
   const next = Math.max(0, Math.min(i, data.days.length - 1))
@@ -954,7 +979,7 @@ function replayFrame(t) {
     showDay(false)
     if (advance) {
       scene.paint(frameAt(year, data.days[index].date), dark, reduced.matches ? 0 : elapsed)
-      if (stop) thumbnail($('#thumbnail'), $('#land'), $('#air'))
+      if (stop) updateThumbnail()
     }
   } else if (stop || reduced.matches) return
   viz.draw({
@@ -1034,16 +1059,16 @@ plot.onlostpointercapture = () => {
   pendingMove = null
   drag = null
   if (data?.pendingAir) showDay()
-  else thumbnail($('#thumbnail'), $('#land'), $('#air'))
+  else updateThumbnail()
 }
 function animate(t) {
   if (data && !document.hidden && !gallery.open) {
-    if (opening) openingFrame(t)
     const repaintAir = !reduced.matches && t - lastTime > 33
     if (repaintAir) {
       if (lastTime) elapsed += Math.min(0.08, (t - lastTime) / 1000)
       lastTime = t
     }
+    const painted = opening && openingFrame(t)
     const previous = index
     if (pendingMove) {
       scrub(pendingMove)
@@ -1052,7 +1077,7 @@ function animate(t) {
     if (playing) replayFrame(t)
     if (highlight && repaintAir) paintStory()
     // A date change already repaints both layers with the new elapsed time.
-    if (repaintAir && index === previous) scene.atmosphere(elapsed)
+    if (repaintAir && !painted && index === previous) scene.atmosphere(elapsed)
   }
   requestAnimationFrame(animate)
 }

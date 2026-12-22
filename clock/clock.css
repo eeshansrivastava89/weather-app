@@ -368,7 +368,8 @@ dd {
   box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent);
   transform: scale(1.09);
 }
-#story.opening #stops,
+#story.placing-rim #stops,
+#story.in-transit #stops,
 .plate.travelling #stops {
   visibility: hidden;
 }
@@ -379,12 +380,12 @@ dd {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #stops {
-    transition: opacity 320ms var(--out);
+  /* Grow the symbols, leaving each button anchored to its date. */
+  @keyframes place-marker {
+    from { opacity: 0; scale: .65; }
   }
-  #story.opening #stops,
-  .plate.travelling #stops {
-    opacity: 0;
+  #story:not(.placing-rim):not(.in-transit) #stops svg {
+    animation: place-marker 300ms var(--out);
   }
   #stops svg {
     transition: transform 220ms var(--out), background 160ms, box-shadow 160ms;
@@ -1255,7 +1256,11 @@ footer.wrap {
   }
 }
 
-#explore.night {
+/* Resolve the night palette on the animated reading itself, too. The
+   surrounding clock can stay in light mode over a dark local sky. */
+#explore.night,
+#explore.night .reading {
+  color-scheme: dark;
   --ink: #fff5df;
   --soft: #e5dace;
   --accent: #f49970;
@@ -1263,8 +1268,14 @@ footer.wrap {
   --rule: #ffefd239;
   color: var(--ink);
 }
-#explore.night #place {
+#explore.night :is(#place, #temp, #condition) {
   color: var(--ink);
+}
+#explore.night #temp span {
+  color: var(--accent);
+}
+#explore.night #condition small {
+  color: var(--soft);
 }
 
 #clockHome:hover, #artBack:hover, #showArt:hover { color: var(--accent); }

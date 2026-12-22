@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const { readFileSync, mkdirSync } = require('node:fs')
 const { resolve, extname } = require('node:path')
 const { gzipSync, gunzipSync } = require('node:zlib')
+const postcardLoop = require('../test/postcard-loop.cjs')
 const root = resolve(__dirname, '..')
 const site = 'https://weather.test'
 const read = (name) => readFileSync(resolve(root, name))
@@ -26,12 +27,13 @@ const mock = local.replace(
 // Exercise both the queue and the configured final before_send hook. Include
 // automatic properties that would disclose the location without filtering.
 function mockSDK() {
+  const session = window.testSession || 'test'
   const queue = window.posthog
   const config = queue._i[0][1]
   window.events = []
   const sdk = (window.posthog = {
     onSessionId(cb) {
-      cb('test')
+      cb(session)
     },
     capture(name, props) {
       const event = config.before_send({
@@ -41,8 +43,8 @@ function mockSDK() {
           $current_url: location.href,
           $referrer: location.href,
           $set_once: { initial: location.href },
-          $session_id: 'test',
-          distinct_id: 'test',
+          $session_id: session,
+          distinct_id: session,
         },
       })
       if (event) window.events.push(event)
@@ -111,7 +113,7 @@ async function run(engine, output) {
     let instrumented = false,
       holdCurrent,
       failCurrent = false
-    await page.route('**/*', async (route) => {
+    const intercept = async (route) => {
       const url = new URL(route.request().url())
       const path = url.pathname
       requests.push(path)
@@ -128,6 +130,7 @@ async function run(engine, output) {
           const start = new Date(+now - 364 * 86400000).toISOString().slice(0, 10)
           const hours = {
             [start + 'T12:00']: { temperature: { low: 8, t: 11, high: 12 }, cloud: 9, precip: 0, code: 0 },
+            [through + 'T12:00']: { visibility: null },
           }
           return route.fulfill({
             body: gzipSync(
@@ -138,7 +141,11 @@ async function run(engine, output) {
         if (path === '/v1/current') {
           if (holdCurrent) await holdCurrent
           if (failCurrent) return route.fulfill({ status: 429, body: '' })
-          return route.fulfill({ json: { point, doc: sampleCurrent(+now) } })
+          const doc = sampleCurrent(+now)
+          // Switch from a daytime archive to a dark sky in a light browser.
+          if (point.latitude === 19.07283)
+            Object.assign(doc.current, { is_day: 0, temperature_2m: -0.6, weather_code: 3 })
+          return route.fulfill({ json: { point, doc } })
         }
         if (path === '/v1/recent')
           return route.fulfill({ body: gzipSync(JSON.stringify({ point, rows: recent, timezone: 'UTC' })) })
@@ -152,7 +159,8 @@ async function run(engine, output) {
       if (url.hostname === 'geocoding-api.open-meteo.com') return route.fulfill({ json: { results: [] } })
       unexpected.push(url.hostname + path)
       return route.abort()
-    })
+    }
+    await page.route('**/*', intercept)
     const ready = () =>
       page.waitForFunction(
         () =>
@@ -165,6 +173,12 @@ async function run(engine, output) {
     // The first root visit starts from real archived data while the
     // synthetic current reading is deliberately held back.
     instrumented = true
+    if (process.argv.includes('--postcards')) {
+      deliverArchive()
+      await postcardLoop(browser, now, intercept, output)
+      assert.deepEqual(unexpected, [])
+      return
+    }
     let resume
     const hold = () => {
       holdCurrent = new Promise((resolve) => {
@@ -178,6 +192,11 @@ async function run(engine, output) {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto(site + '/')
     await page.waitForSelector('#story.opening')
+    const modules = requests.filter((path) => path.endsWith('.mjs'))
+    const hints = await page.locator('link[rel="modulepreload"]').evaluateAll((links) =>
+      links.map((link) => new URL(link.href).pathname),
+    )
+    assert.deepEqual(modules.sort(), hints.sort(), 'load the static module graph exactly once')
     const cityName = () => page.locator('#city').textContent()
     const shownDate = () => page.locator('#hubDay').textContent()
     assert.equal(await cityName(), 'Interlaken')
@@ -325,6 +344,13 @@ async function run(engine, output) {
     assert.equal(await page.locator('.opening').count(), 1)
     assert.equal(await shownDate(), chosen)
     await page.waitForSelector('.globe', { state: 'detached' })
+    await page.waitForFunction(() => {
+      const symbol = document.querySelector('#stops svg')
+      const style = symbol && getComputedStyle(symbol)
+      return style && style.visibility === 'visible' && Number(style.opacity) >= 0.9
+    })
+    assert.equal(await page.locator('.opening').count(), 1, 'ready markers must precede assembly completion')
+    await capture('early-markers')
     await page.waitForSelector('.opening', { state: 'detached' })
     await page.waitForTimeout(650)
     assert.equal(await shownDate(), chosen)
@@ -335,9 +361,22 @@ async function run(engine, output) {
     assert.equal(await page.locator('.opening').count(), 1)
     assert.equal(await play.innerText(), 'Play year')
     assert.equal(await value(), 365)
-    await page.waitForSelector('.opening', { state: 'detached' })
+    await pins.first().waitFor()
+    assert.equal(await page.locator('.opening').count(), 1)
+    await pins.first().tap()
+    await panel.waitFor({ state: 'visible' })
+    assert.equal(await page.locator('.opening').count(), 0)
+    await page.locator('#reset').tap()
     await page.waitForTimeout(650)
     assert.equal(await value(), 365)
+    await page.waitForSelector('#explore.night')
+    const colors = await page.evaluate(() =>
+      ['#temp', '#temp span', '#condition', '#condition small'].map(
+        (selector) => getComputedStyle(document.querySelector(selector)).color,
+      ),
+    )
+    assert.deepEqual(colors, ['rgb(255, 245, 223)', 'rgb(244, 153, 112)', 'rgb(255, 245, 223)', 'rgb(229, 218, 206)'])
+    await capture('night-reading')
     assert.equal(await page.evaluate(() => window.events.some((e) => e.event === 'replay_started')), false)
     hold()
     await pick('Seattle')
@@ -449,7 +488,7 @@ async function run(engine, output) {
     const postcardSize = () => page.locator('#sheet canvas').evaluate((c) => [c.width, c.height])
     assert.deepEqual(await postcardSize(), [1800, 2250])
     await page.locator('#shareCard').tap()
-    assert.equal(await page.evaluate(() => window.sharedLink), cardURL)
+    assert.equal((await page.evaluate(() => window.sharedLink)).split('&share=')[0], cardURL)
     const label = await page.locator('#sheet canvas').getAttribute('aria-label')
     assert.match(label, /Interlaken/)
     assert.match(label, /Missing visibility/)
@@ -554,6 +593,10 @@ async function run(engine, output) {
     assert.equal(count('story_opened'), 2)
     assert.equal(count('search_started'), 2)
     assert.equal(count('print_viewed'), 2)
+    assert.equal(count('postcard_created'), 2)
+    assert.equal(count('postcard_download_requested'), 1)
+    assert.equal(count('postcard_shared'), 1)
+    assert.equal(count('postcard_received'), 0)
     assert.equal(count('landscape_opened'), 0)
     assert.deepEqual(
       log.filter((row) => row.event === 'location_explored').map((row) => row.properties.input),
@@ -564,7 +607,7 @@ async function run(engine, output) {
       ['png', 'scene'],
     )
     assert.doesNotMatch(
-      JSON.stringify(log),
+      JSON.stringify(log, (key, value) => key.endsWith('share_id') ? undefined : value),
       /Mumbai|Interlaken|01234|Sensitive|2026-|latitude|longitude|\?city/i,
     )
     assert.deepEqual(unexpected, [])
@@ -610,15 +653,19 @@ async function run(engine, output) {
     assert.equal(await value(), 91)
     await page.locator('#clockHome').tap()
     assert.equal(await value(), 365)
+    const airRequests = requests.filter((path) => path === '/v1/air').length
     await page.goto(cardURL + '&layout=landscape')
     await page.locator('#sheet canvas.wide').waitFor()
+    assert.equal(requests.filter((path) => path === '/v1/air').length, airRequests, 'reuse fresh tab history')
     assert.deepEqual(await postcardSize(), [2700, 1800])
     await page.locator('#shareCard').tap()
-    assert.equal(await page.evaluate(() => window.sharedLink), cardURL + '&layout=landscape')
+    assert.equal((await page.evaluate(() => window.sharedLink)).split('&share=')[0], cardURL + '&layout=landscape')
     await capture('landscape-postcard')
     await page.goto(site + '/#postcard=2010-01-01&city=interlaken')
     await page.waitForFunction(() => document.querySelector('#sheet').textContent.includes('unavailable'))
     assert.equal(await page.locator('#sheet canvas').count(), 0)
+    assert.equal((await names()).includes('postcard_received'), false)
+    await postcardLoop(browser, now, intercept, output)
     assert.deepEqual(unexpected, [])
     assert.deepEqual(errors, [])
   } finally {
@@ -690,7 +737,7 @@ async function performanceCheck(page, city) {
 }
 
 async function main() {
-  const output = process.argv[2]
+  const output = process.argv.slice(2).find(arg => !arg.startsWith('--'))
   if (output) mkdirSync(output, { recursive: true })
   for (const engine of [webkit, chromium]) await run(engine, output)
 }
