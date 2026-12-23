@@ -372,7 +372,7 @@ async function run(engine, output) {
       console.log(name, 'automatic film passed')
       return
     }
-    await checkColdCards(browser, now, intercept, errors)
+    await checkColdCards(browser, now, intercept, errors, output)
     await checkColdMap(browser, now, intercept, errors)
     requests.length = 0
     console.log(name, 'cold map passed')
@@ -982,7 +982,8 @@ async function performanceCheck(page, city) {
 
 // A cold recipient can view a dated card before the optional archive
 // returns. Keep the hash of an explicitly requested story until resolved.
-async function checkColdCards(browser, now, intercept, errors) {
+async function checkColdCards(browser, now, intercept, errors, output) {
+  let storyURL
   for (const story of ['', '&story=snow']) {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
     page.setDefaultTimeout(6000)
@@ -1007,6 +1008,76 @@ async function checkColdCards(browser, now, intercept, errors) {
       await page.locator('#artBack').click()
       await page.waitForSelector('#stops button')
       assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '365')
+      if (!story) {
+        await page.locator('#stops button').first().click()
+        await page.locator('#showArt').click()
+        storyURL = page.url()
+        assert.match(storyURL, /&story=/)
+      }
+    } finally {
+      release()
+      await page.close()
+    }
+  }
+  const today = now.toISOString().slice(0, 10)
+  for (const link of [storyURL, site + '/#postcard=' + today + '&city=interlaken&unit=C&layout=landscape']) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+    page.setDefaultTimeout(6000)
+    page.on('pageerror', error => errors.push(error.message))
+    await page.clock.setFixedTime(now)
+    const date = new URLSearchParams(new URL(link).hash.slice(1)).get('postcard')
+    const time = date + 'T12:00'
+    const kind = link === storyURL ? 'story' : 'daily'
+    const id = '50a85734-051b-42a8-a0e4-123456789abc'
+    let release, calls = 0
+    const held = new Promise(resolve => { release = resolve })
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url())
+      if (url.pathname !== '/v1/air') return intercept(route)
+      calls++
+      await held
+      const point = Object.fromEntries([...url.searchParams].map(([k, v]) => [k, Number(v)]))
+      const hours = { [time]: { visibility: 8000, humidity: 90, cloud: 85, code: 3 } }
+      const data = { point, timezone: 'UTC', through: today, hours, fetched: now.toISOString() }
+      return route.fulfill({ body: gzipSync(JSON.stringify(data)) })
+    })
+    try {
+      await page.goto(link + '&share=' + id)
+      const card = page.locator('#sheet canvas')
+      await page.waitForSelector('#shareCard')
+      const before = await card.getAttribute('aria-label')
+      assert.match(before, /Visibility Unavailable/)
+      const original = page.url()
+      const capture = async stage => {
+        if (output) await page.screenshot({ path: resolve(output, browser.browserType().name() + '-' + kind + '-' + stage + '.png') })
+      }
+      await capture('before')
+      release()
+      await page.waitForSelector('#sheet canvas[aria-label*="Visibility · model"]')
+      const after = await card.getAttribute('aria-label')
+      assert.equal(after.split('Visibility · model')[0], before.split('Visibility Unavailable')[0])
+      assert.ok(after.includes(kind === 'daily' ? '8 km' : '5 mi'))
+      assert.equal(page.url(), original)
+      assert.equal(calls, 1)
+      assert.equal(await card.count(), 1)
+      const received = await page.evaluate(() => window.events.filter(e => e.event === 'postcard_received'))
+      assert.deepEqual(received.map(e => e.properties.share_id), [id])
+      await capture('after')
+      // Compare the PNG handed to the browser without opening a save dialog.
+      await page.evaluate(() => {
+        const create = URL.createObjectURL
+        URL.createObjectURL = blob => {
+          const reader = new FileReader()
+          reader.onload = () => { window.savedPNG = reader.result }
+          reader.readAsDataURL(blob)
+          return create(blob)
+        }
+        HTMLAnchorElement.prototype.click = () => {}
+      })
+      await page.locator('#artAction').click()
+      await page.waitForFunction(() => !!window.savedPNG)
+      assert.ok(await card.evaluate(canvas => canvas.toDataURL() === window.savedPNG),
+        'download uses the refreshed canvas')
     } finally {
       release()
       await page.close()

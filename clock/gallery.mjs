@@ -119,7 +119,7 @@ export function openGallery(dialog, frame, style, metrics, geo) {
     input = find('cardLink')
   const share = find('shareCard'),
     download = find('artAction')
-  const card = paintCard(frame, style, geo)
+  let card = paintCard(frame, style, geo)
   const url = location.href
   const title = frame.place.name.split(',')[0] + ' · ' + editionDate(frame)
   const note =
@@ -183,5 +183,13 @@ export function openGallery(dialog, frame, style, metrics, geo) {
         if (card.isConnected) status.textContent = 'Image unavailable. Try again.'
       }
     })
+  }
+  // Keep focus, share attribution and the download target on the same
+  // open postcard. Swap the finished canvas without a blank frame.
+  return (updated) => {
+    if (!dialog.open || !card.isConnected) return
+    const next = paintCard(updated, style, geo)
+    card.replaceWith(next)
+    card = next
   }
 }

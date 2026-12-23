@@ -63,6 +63,22 @@ test('missing fields stay missing on the saved frame', () => {
   assert.deepEqual(frame.credits, ['Fixture', 'Mapzen'])
 })
 
+test('late visibility fills a frame and its credits without mutating the saved weather', () => {
+  const scene = composeYear(record())
+  const day = scene.days[0]
+  const air = { visibility: 8000, time: day.date + 'T12:00', source: 'model' }
+  const updated = frameAt(scene, day.date, { air })
+  assert.equal(updated.air, air)
+  assert.ok(updated.credits.includes(scene.airSources.model))
+  assert.ok(!updated.gaps.includes('visibility'))
+  assert.ok(updated.gaps.includes('some aerosol data'))
+  assert.equal(updated.reading, day.reading)
+  assert.equal(day.air, null)
+  assert.ok(frameAt(scene, day.date).gaps.includes('visibility'))
+  day.air = air
+  assert.equal(frameAt(scene, day.date, { air: { ...air, visibility: 10 } }).air, air)
+})
+
 test('local noon respects historical DST, leap dates and fractional offsets', () => {
   const data = record()
   const year = composeYear(data)

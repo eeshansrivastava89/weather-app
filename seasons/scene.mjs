@@ -183,11 +183,12 @@ export function sceneOf(data, states) {
 
 // A frame contains everything needed to paint one day, even if its
 // neighboring days are removed. No fetch, clock, DOM or playback state.
-export function frameAt(scene, date, { story = false } = {}) {
+export function frameAt(scene, date, { story = false, air } = {}) {
   if (scene?.version !== 1 || scene.models?.geography !== landscapeVersion)
     throw Error('Unsupported landscape version')
-  const day = scene.days.find((d) => d.date === date)
-  if (!day) throw RangeError('No scene for ' + date)
+  const saved = scene.days.find((d) => d.date === date)
+  if (!saved) throw RangeError('No scene for ' + date)
+  const day = air && !saved.air ? { ...saved, air } : saved
   const event = story && scene.events?.find((e) => e.date === date)
   const credits = [...scene.credits]
   if (day.air?.report) credits.push(scene.airSources.station)

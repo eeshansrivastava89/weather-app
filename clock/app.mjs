@@ -3,6 +3,7 @@ import { picker } from './picker.mjs'
 import { travel, prepareGlobe, dissolve, landscapeMs, dialMs, remember, lastPlace } from './journey.mjs'
 import { measurement } from './metrics.mjs'
 import { airFor, airReading, airNote, completedAir } from './air.mjs'
+import { airAt } from '../seasons/air.mjs'
 import { fresh as isFresh } from './weather.mjs'
 import { locations } from './search.mjs'
 import { condition, intervalMs, intervalStart } from './feed.mjs'
@@ -96,14 +97,31 @@ const gallery = $('#gallery')
 // The landscape comparison is link-only. The main clock stays portrait.
 const args = new URLSearchParams(location.search)
 let wide = args.get('postcard') === 'landscape'
-let requestedCard
+let requestedCard, refreshCard
 function resetCard(message = '') {
   requestedCard = null
+  refreshCard = null
   $('#cardTools').hidden = true
   $('#shareCard').onclick = $('#artAction').onclick = null
   const canvas = $('#sheet canvas')
   if (canvas) canvas.width = 0
   label($('#sheet'), message)
+}
+function displayCard(frame, style) {
+  const redraw = openGallery(gallery, frame, style, metrics, geo)
+  refreshCard = null
+  if (frame.air) return
+  // The dial can defer rebuilding while a story is held. Fill only the
+  // missing atmosphere, using the original day, comparison and map.
+  const snapshot = year
+  refreshCard = (series) => {
+    if (!gallery.open || locationKey(frame.place) !== locationKey(data.place)) return
+    const air = airAt(series, frame.date, frame.current, frame.place.timezone, data.loaded, data.rise)
+    if (!air) return
+    redraw(frameAt(snapshot, frame.date, { story: !!frame.story, air }))
+    refreshCard = null
+  }
+  if (data.pendingAir) refreshCard(data.pendingAir)
 }
 function finishCard() {
   if (
@@ -140,7 +158,7 @@ function finishCard() {
   showDay()
   const hash = postcardHash(data.place, card.date, { ...card, story })
   history.replaceState(history.state, '', location.pathname + hash)
-  openGallery(gallery, frameAt(year, card.date, { story: !!story }), card, metrics, geo)
+  displayCard(frameAt(year, card.date, { story: !!story }), card)
 }
 function followCard() {
   resetCard()
@@ -190,7 +208,7 @@ $('#showArt').onclick = () => {
     '',
     location.pathname + postcardHash(data.place, frame.date, { ...style, story: frame.story }),
   )
-  openGallery(gallery, frame, style, metrics, geo)
+  displayCard(frame, style)
 }
 $('#clockHome').onclick = (event) => {
   event.preventDefault()
@@ -327,6 +345,7 @@ async function load(place, refresh = false, source = 'initial') {
       if (!opening && !welcomeView.active && !playing && !highlight && !drag && !gallery.open && !reduced.matches && !document.hidden)
         dissolve($('#scene'), 260)
       data.pendingAir = series
+      refreshCard?.(series)
       if (!drag && !highlight && !welcomeView.active) showDay()
       finishCard()
     })
