@@ -36,7 +36,7 @@
       tier: ['event', 'comparison'],
       input: ['marker', 'pause'],
     },
-    story_dismissed: { input: ['close', 'marker', 'escape'], mode: ['replay', 'held'] },
+    story_dismissed: { input: ['close', 'marker', 'escape', 'outside'], mode: ['replay', 'held'] },
     story_transferred: {},
     replay_started: {},
     methods_opened: {},

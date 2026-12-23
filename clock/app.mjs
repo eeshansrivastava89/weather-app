@@ -22,8 +22,24 @@ const airEnabled = !!document.querySelector('meta[name="air-api"]')
 const choices = [...places, ...examples]
 const $ = (s) => document.querySelector(s)
 $('#airMethods').hidden = !airEnabled
-const phone = matchMedia('(max-width:599px), (max-width:760px) and (min-height:481px)'),
+const phone = matchMedia('(max-width:559px), (max-width:760px) and (min-height:481px)'),
   reduced = matchMedia('(prefers-reduced-motion:reduce)')
+// Keep one set of controls, including its labels and playback state, on rotation.
+const compactHeader = matchMedia('(max-width:760px), (max-height:480px)')
+function placeControls() {
+  if (compactHeader.matches) {
+    $('#sources').before($('#units'), $('#theme'), $('#demo'))
+    $('.prefs').before($('#transport'))
+    $('.prefs').prepend($('#reset'))
+  } else {
+    $('figcaption').append($('#transport'))
+    $('#transport').append($('#reset'))
+    $('.prefs').prepend($('#demo'), $('#units'), $('#theme'))
+  }
+}
+compactHeader.addEventListener('change', placeControls)
+placeControls()
+
 const viz = dial($('#plot')),
   scene = landscape($('#land'), $('#air'))
 const yearCache = new Map()
@@ -510,6 +526,7 @@ function present(fresh, place, selected) {
   const estimated = outlines.filter((b) => b.nearby != null && !b.detail?.height).length
   const taggedRoofs = outlines.filter((b) => b.detail?.roof).length
   $('#instrument').style.visibility = days.length === 1 ? 'hidden' : ''
+  $('#transport').hidden = $('#reset').hidden = days.length === 1
   const history = days.filter((d) => d.source === 'NASA POWER')
   const recent = days[history.length]
   const target = frame.target
@@ -660,6 +677,10 @@ function dismissStory(input) {
   plot.focus({ preventScroll: true })
 }
 $('#dismissStory').onclick = () => dismissStory('close')
+document.addEventListener('click', (event) => {
+  if (!highlight || event.defaultPrevented || event.target.closest('button, a, dialog, .plate')) return
+  dismissStory('outside')
+})
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !document.querySelector('dialog[open]')) dismissStory('escape')
 })
@@ -888,6 +909,7 @@ function playbackButton() {
   const historical = data && index < data.days.length - 1
   const name = playing ? 'Pause' : historical ? 'Continue' : !data || data.full ? 'Play year' : 'Play days'
   b.ariaLabel = historical && !playing ? 'Continue to today' : name
+  b.title = b.ariaLabel
   if (b.querySelector('span').textContent === name) return
   label(b.querySelector('span'), name)
   b.querySelector('path').setAttribute('d', playing ? 'M1 0H5V14H1ZM8 0H12V14H8Z' : 'M1 0L13 7L1 14Z')
@@ -1076,17 +1098,10 @@ $('#theme').onclick = () => {
 function resize() {
   if (!data) return
   const plateWidth = $('.plate').offsetWidth
-  const space = $('#explore').offsetHeight + plateWidth + 8
-  // A short phone can use the space vacated by the daily readings. Leave
-  // room for the outer markers and keep the bottom edge above the controls.
+  const space = phone.matches ? $('#instrument').offsetTop + $('.plate').offsetTop + plateWidth : 0
+  // Leave the outside markers within reach when a short phone enlarges a story.
   const extra = Math.max(0, Math.min(68, document.documentElement.clientWidth - 76 - plateWidth))
   $('.plate').style.setProperty('--story-scale', 1 + extra / Math.max(1, plateWidth))
-  const gap = Math.max(
-    innerHeight <= 610 ? 50 : innerHeight <= 780 ? 88 : 104,
-    document.documentElement.clientHeight - $('header').offsetHeight - space - 132,
-  )
-  $('figcaption').style.setProperty('--gap', gap + 'px')
-  $('#scene').style.setProperty('--scene-h', space + gap + 86 + 'px')
   const land = $('#land').getBoundingClientRect()
   const plate = $('.plate').getBoundingClientRect()
   const dial = {
@@ -1102,7 +1117,7 @@ function resize() {
     height: $('#land').clientHeight,
     ratio: Math.min(devicePixelRatio, phone.matches ? 2 : 1.5),
     mobile: phone.matches,
-    safeArea: { top: space, bottom: space + gap, dial, textBottom, textRight },
+    safeArea: { top: space, bottom: land.height - 32, dial, textBottom, textRight },
   })
   viz.setup(geo, metric, dark, data.preview)
   showDay()

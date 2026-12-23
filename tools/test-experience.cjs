@@ -446,6 +446,17 @@ async function run(engine, output) {
     const panel = page.locator('#comparison')
     const top = async () => (await page.locator('#plot').boundingBox()).y
     const initialY = await top()
+    const controls = page.locator('header #transport')
+    const toolbar = await controls.boundingBox()
+    const header = await page.locator('header').boundingBox()
+    const center = (box) => box.x + box.width / 2
+    assert.ok(toolbar.y >= 0 && toolbar.y + toolbar.height <= header.height)
+    assert.ok(Math.abs(center(await play.boundingBox()) - center(await page.locator('#plot').boundingBox())) < 1)
+    assert.ok(await page.locator('footer #demo').isVisible())
+    for (const button of await page.locator('header #transport button, header #reset').all()) {
+      const target = await button.boundingBox()
+      assert.ok(target.width >= 44 && target.height >= 44, 'phone tap target')
+    }
     await play.tap()
     await page.waitForFunction(() => Number(document.querySelector('#plot').getAttribute('aria-valuenow')) > 3)
     const moving = await value()
@@ -501,7 +512,7 @@ async function run(engine, output) {
     assert.match(await page.locator('#storyLabel').textContent(), / · [+−±]\d/)
     assert.match(await page.locator('#refinement').textContent(), /1 older day/)
     assert.equal(await page.locator('.timer').isVisible(), false)
-    assert.equal(await play.innerText(), 'Continue')
+    assert.equal(await play.getAttribute('aria-label'), 'Continue to today')
     await page.evaluate(() => {
       const canvas = document.querySelector('#weekArt')
       window.timedShots = []
@@ -538,7 +549,7 @@ async function run(engine, output) {
     assert.equal(await currentPin.count(), 0)
     await pins.first().tap()
     assert.equal(await panel.isVisible(), true)
-    assert.equal(await play.innerText(), 'Continue')
+    assert.equal(await play.getAttribute('aria-label'), 'Continue to today')
     assert.ok((await currentPin.getAttribute('title')).startsWith(await shownDate()))
     const storyDay = await value()
     assert.equal(await page.locator('#weekArt').getAttribute('data-view'), 'pair')
@@ -551,22 +562,27 @@ async function run(engine, output) {
         window.events.filter((e) => e.event === 'story_opened').map((e) => e.properties.input),
       )
     assert.deepEqual(await visited(), ['pause', 'marker'])
-    for (const action of ['close', 'marker', 'Escape']) {
+    for (const action of ['close', 'marker', 'Escape', 'outside']) {
       if (action !== 'close') await pins.first().tap()
       assert.equal(await panel.isVisible(), true)
       if (action === 'close') await page.locator('#dismissStory').tap()
       if (action === 'marker') await currentPin.tap()
       if (action === 'Escape') await page.keyboard.press('Escape')
+      if (action === 'outside') {
+        await panel.tap()
+        assert.equal(await panel.isVisible(), true, 'the story itself is not a backdrop')
+        await page.touchscreen.tap(30, page.viewportSize().height - 90)
+      }
       assert.equal(await panel.isVisible(), false)
       assert.equal(await value(), storyDay)
-      assert.equal(await play.innerText(), 'Continue')
+      assert.equal(await play.getAttribute('aria-label'), 'Continue to today')
     }
-    assert.deepEqual(await visited(), ['pause', 'marker', 'marker', 'marker'])
+    assert.deepEqual(await visited(), ['pause', 'marker', 'marker', 'marker', 'marker'])
     assert.deepEqual(
       await page.evaluate(() =>
         window.events.filter((e) => e.event === 'story_dismissed').map((e) => e.properties.input),
       ),
-      ['close', 'marker', 'escape'],
+      ['close', 'marker', 'escape', 'outside'],
     )
     assert.equal(requests.includes('/clock/places.bin'), false)
     await page.locator('#reset').tap()
@@ -576,7 +592,7 @@ async function run(engine, output) {
     await page.locator('#plot').press('Home')
     assert.equal(await value(), 1)
     assert.match(await page.locator('#airNote').textContent(), /Open-Meteo archive.*NASA POWER.*9%/)
-    assert.equal(await play.innerText(), 'Continue')
+    assert.equal(await play.getAttribute('aria-label'), 'Continue to today')
     const chosen = await shownDate()
     await pick('Mumbai')
     await page.waitForSelector('.globe')
@@ -603,12 +619,12 @@ async function run(engine, output) {
     await page.waitForTimeout(500)
     await page.waitForTimeout(650)
     assert.equal(await shownDate(), chosen)
-    assert.equal(await play.innerText(), 'Continue')
+    assert.equal(await play.getAttribute('aria-label'), 'Continue to today')
     await page.reload()
     await ready()
     assert.equal(await cityName(), 'Mumbai')
     assert.ok(await page.locator('#arrival').isHidden())
-    assert.equal(await play.innerText(), 'Play year')
+    assert.equal(await play.getAttribute('aria-label'), 'Play year')
     assert.equal(await value(), 365)
     await pins.first().waitFor()
     assert.ok(await page.locator('#arrival').isHidden())
@@ -689,7 +705,7 @@ async function run(engine, output) {
     await page.goto(site + '/')
     await page.locator('#skipIntro').tap()
     await ready()
-    assert.equal(await play.innerText(), 'Play year')
+    assert.equal(await play.getAttribute('aria-label'), 'Play year')
     // Capture the rewind during the click. By the next frame the hand can
     // already be on day two.
     await page.evaluate(() => document.addEventListener('click', () => {
@@ -697,7 +713,7 @@ async function run(engine, output) {
     }, { once: true }))
     await play.tap()
     assert.equal(await page.locator('main[inert]').count(), 0)
-    assert.equal(await play.innerText(), 'Pause')
+    assert.equal(await play.getAttribute('aria-label'), 'Pause')
     assert.equal(await page.evaluate(() => window.replayStart), 1)
     assert.equal(
       await page.evaluate(() => window.events.filter((e) => e.event === 'replay_started').length),

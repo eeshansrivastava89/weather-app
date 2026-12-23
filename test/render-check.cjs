@@ -35,10 +35,10 @@ module.exports = async function renderCheck(dark) {
   }
   const width = $('#land').clientWidth,
     height = $('#land').clientHeight
-  const top = $('#explore').offsetHeight + $('.plate').offsetWidth + 8
-  const bottom = top + parseFloat($('figcaption').style.getPropertyValue('--gap'))
   const land = $('#land').getBoundingClientRect()
   const plate = $('.plate').getBoundingClientRect()
+  const top = Math.round(plate.bottom - land.top)
+  const bottom = land.height - 32
   const dial = {
     x: plate.left - land.left + plate.width / 2,
     y: plate.top - land.top + plate.height / 2,
