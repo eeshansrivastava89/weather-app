@@ -12,3 +12,26 @@ const symbols = {
 export function symbol(kind) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[kind]}"/></svg>`
 }
+
+// Derive notable days directly from the loaded series without extra requests.
+export function yearExtremes(days) {
+  if (!Array.isArray(days) || days.length < 2) return []
+  let hot = -1,
+    cold = -1,
+    wet = -1,
+    long = -1
+  for (let i = 0; i < days.length; i++) {
+    const r = days[i]?.reading
+    if (!r) continue
+    if (Number.isFinite(r.high) && (hot < 0 || r.high > days[hot].reading.high)) hot = i
+    if (Number.isFinite(r.low) && (cold < 0 || r.low < days[cold].reading.low)) cold = i
+    if (Number.isFinite(r.rain) && r.rain > 0 && (wet < 0 || r.rain > days[wet].reading.rain)) wet = i
+    if (Number.isFinite(days[i].length) && (long < 0 || days[i].length > days[long].length)) long = i
+  }
+  const items = []
+  if (hot >= 0) items.push({ kind: 'hot', label: 'Hottest day', index: hot, date: days[hot].date, value: days[hot].reading.high })
+  if (cold >= 0 && cold !== hot) items.push({ kind: 'cold', label: 'Coldest day', index: cold, date: days[cold].date, value: days[cold].reading.low })
+  if (wet >= 0) items.push({ kind: 'wet', label: 'Wettest day', index: wet, date: days[wet].date, value: days[wet].reading.rain })
+  if (long >= 0) items.push({ kind: 'daylight', label: 'Longest day', index: long, date: days[long].date, value: days[long].length })
+  return items
+}

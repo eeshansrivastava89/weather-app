@@ -42,7 +42,7 @@ const ease = (p) => p * p * (3 - 2 * p)
 
 // The clock underneath stays on today. The film uses its immutable scene,
 // detector output and print renderer without generating user actions.
-export function film({ city, year, geo, dark, metric }, reduced, finish) {
+export function film({ city, year, geo, dark, metric, chips = [], onPick, onSearch }, reduced, finish) {
   const reel = screenplay(year, metric)
   const { event } = reel
   const last = geo.rows.length - 1
@@ -56,6 +56,10 @@ export function film({ city, year, geo, dark, metric }, reduced, finish) {
     title = $('#filmTitle'),
     backdrop = $('#panorama')
   const proof = $('#proof')
+  const launch = $('#filmLaunch'),
+    lookup = $('#filmLookup'),
+    query = $('#filmQuery'),
+    chipRow = $('#filmChips')
   const art = $('#lens').getContext('2d')
   art.setTransform(2, 0, 0, 2, 0, 0)
   const watch = dial($('#face'))
@@ -64,6 +68,7 @@ export function film({ city, year, geo, dark, metric }, reduced, finish) {
     tick,
     resizeTimer,
     began,
+    held = false,
     previous = -Infinity
   // The opening question and network wait are outside the film clock.
   const dialAt = 5100
@@ -76,6 +81,32 @@ export function film({ city, year, geo, dark, metric }, reduced, finish) {
   const cityStart = $('#arrivalFace').getBoundingClientRect()
   root.style.setProperty('--iris', cityStart.top + cityStart.height / 2 + 'px')
   root.hidden = false
+  launch.hidden = true
+  delete root.dataset.held
+  function holdFinale() {
+    if (held) return
+    held = true
+    root.dataset.held = 'true'
+  }
+  query.onfocus = query.oninput = holdFinale
+  lookup.onsubmit = (e) => {
+    e.preventDefault()
+    const text = query.value.trim()
+    finish(false)
+    onSearch?.(text)
+  }
+  chipRow.replaceChildren(
+    ...chips.map((place) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.textContent = place.place.split(',')[0]
+      b.onclick = () => {
+        finish(false)
+        onPick?.(place)
+      }
+      return b
+    }),
+  )
 
   function layout() {
     watch.setup(geo, metric, dark)
@@ -120,6 +151,7 @@ export function film({ city, year, geo, dark, metric }, reduced, finish) {
   }
   function cut(next) {
     shot = root.dataset.shot = next
+    launch.hidden = shot !== 'question'
     if (shot === 'city') caption('', 'Meet', city + '.')
     if (shot === 'dial') caption(city, 'One spoke', 'for each day.')
     if (shot === 'story') {
@@ -133,13 +165,13 @@ export function film({ city, year, geo, dark, metric }, reduced, finish) {
     }
     if (shot === 'question') {
       caption('', 'What about', 'your city?')
-      $('#exitFilm').textContent = 'Explore →'
+      $('#exitFilm').textContent = 'Explore ' + city + ' →'
     }
   }
   function paint(now) {
     began ??= now
     const t = now - began
-    if (t >= finishAt) return finish(true)
+    if (t >= finishAt && !held) return finish(true)
     const next =
       t < dialAt
         ? 'city'
@@ -192,7 +224,12 @@ export function film({ city, year, geo, dark, metric }, reduced, finish) {
     clearTimeout(resizeTimer)
     removeEventListener('resize', resize)
     root.hidden = true
+    launch.hidden = true
     delete root.dataset.shot
+    delete root.dataset.held
+    query.value = ''
+    query.onfocus = query.oninput = lookup.onsubmit = null
+    chipRow.replaceChildren()
     backdrop.replaceChildren()
     proof.replaceChildren()
     $('#exitFilm').textContent = 'Skip demo →'

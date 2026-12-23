@@ -112,16 +112,20 @@ export function paintCard(frame, style, geo, paper) {
   return card
 }
 
-export function openGallery(dialog, frame, style, metrics, geo) {
+export function openGallery(dialog, frame, style, metrics, geo, onChooseCity) {
   const find = (id) => dialog.querySelector('#' + id)
   const sheet = find('sheet'),
     status = find('artStatus'),
-    input = find('cardLink')
+    input = find('cardLink'),
+    explore = find('cardExplore'),
+    clockBtn = find('cardClock'),
+    cityBtn = find('cardYourCity')
   const share = find('shareCard'),
     download = find('artAction')
   const card = paintCard(frame, style, geo)
   const url = location.href
-  const title = frame.place.name.split(',')[0] + ' · ' + editionDate(frame)
+  const placeName = frame.place.name.split(',')[0]
+  const title = placeName + ' · ' + editionDate(frame)
   const note =
     style.story && !frame.story
       ? 'This story is no longer available. Showing the day’s weather.'
@@ -131,6 +135,17 @@ export function openGallery(dialog, frame, style, metrics, geo) {
   status.textContent = note
   input.hidden = true
   find('cardTools').hidden = false
+  if (explore) {
+    const incoming = style.entry === 'link'
+    explore.hidden = !incoming
+    if (incoming) {
+      clockBtn.textContent = 'Explore ' + placeName + '’s year'
+      clockBtn.onclick = () => find('artBack').click()
+      cityBtn.onclick = () => onChooseCity?.()
+    } else {
+      clockBtn.onclick = cityBtn.onclick = null
+    }
+  }
   sheet.replaceChildren(card)
   if (!dialog.open) dialog.showModal()
   let tracking

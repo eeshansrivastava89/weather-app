@@ -163,16 +163,17 @@ export function picker(choices, choose, metrics) {
     cancel()
     query.value = ''
   }
-  return (place) => {
+  return (place, initial = '') => {
     current = place
     searched = false
     recent = recentPlaces()
-    query.value = ''
-    update()
+    query.value = initial
+    update(!!initial)
     fit()
     viewport?.addEventListener('resize', fit)
     dialog.showModal()
     query.focus()
+    if (initial) query.setSelectionRange(initial.length, initial.length)
     loading ??= fetch(new URL('./places.bin', import.meta.url), { signal: AbortSignal.timeout(8000) })
       .then(unpack)
       .then((response) => response.json())

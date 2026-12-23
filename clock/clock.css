@@ -395,6 +395,19 @@ dd {
   border-radius: 50%;
   pointer-events: auto;
   touch-action: pan-y;
+  cursor: pointer;
+  transition: background 180ms ease, transform 160ms var(--out);
+}
+#hub:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) and (pointer: fine) {
+  #hub:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  #hub:hover #hubDay {
+    color: var(--accent);
+  }
 }
 #hubDay {
   font-size: clamp(11px, 5.2cqw, 32px);
@@ -626,10 +639,10 @@ dialog h2 {
     height: min(640px, 94dvh);
   }
 }
-#dismissStory {
+#dismissStory,
+.storyNav {
   position: absolute;
-  left: 50%;
-  top: 84%;
+  top: 83%;
   translate: -50% -50%;
   width: 44px;
   height: 44px;
@@ -638,13 +651,35 @@ dialog h2 {
   place-items: center;
   border-radius: 50%;
 }
-#dismissStory svg {
+#dismissStory {
+  left: 50%;
+}
+#prevStory {
+  left: 37%;
+}
+#nextStory {
+  left: 63%;
+}
+#dismissStory svg,
+.storyNav svg {
   width: clamp(24px, 8cqw, 34px);
   border-radius: 50%;
   background: #fff2d8;
   stroke: #152137;
   stroke-width: 2;
   stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.storyNav svg {
+  background: rgb(255 242 216 / 0.16);
+  stroke: #fff2d8;
+  border: 1px solid rgb(255 242 216 / 0.28);
+}
+@media (hover: hover) {
+  .storyNav:hover svg {
+    background: rgb(255 242 216 / 0.28);
+  }
 }
 #methods a {
   color: var(--accent);
@@ -1378,6 +1413,12 @@ html:has(#gallery[open]) { overflow: hidden; }
   height: auto;
   box-shadow: 0 1px 2px #2e1c0d42, 1px 6px 10px #2918071c, 3px 18px 38px -9px #24160b52;
 }
+#gallery:has(#cardExplore:not([hidden])) .cardDesk {
+  gap: clamp(14px, 2.5vh, 26px);
+}
+#gallery:has(#cardExplore:not([hidden])) #sheet canvas {
+  width: min(calc(100vw - 32px), max(240px, (100dvh - var(--header) - 236px) * .8), 740px);
+}
 #sheet canvas.wide {
   width: min(calc(100vw - 32px),max(310px, (100dvh - var(--header) - 180px) * 1.5), 1240px);
 }
@@ -1468,7 +1509,7 @@ html:has(#gallery[open]) { overflow: hidden; }
 }
 @media (max-width: 760px) {
   #comparison { inset: 9.5%; }
-  #dismissStory { top: 85%; }
+  #dismissStory, .storyNav { top: 82%; }
 }
 /* Trace the case outside the month labels, below the marker buttons. */
 .plate > .timer {
@@ -1809,9 +1850,248 @@ html:has(#film:not([hidden])) { overflow: hidden; }
 }
 #film[data-shot=city] #filmTitle em { font-size: 1.55em; }
 #filmTitle .description { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-#film[data-shot=question] #filmTitle { top: 34%; font-size: min(14vw,9svh); }
-#film[data-shot=question] #panorama::after { background: linear-gradient(var(--paper) 39%, transparent 76%); }
+#film[data-shot=question] #filmTitle { top: 26%; font-size: min(14vw,9svh); }
+#film[data-shot=question] #panorama::after { background: linear-gradient(var(--paper) 46%, transparent 80%); }
 #film[data-shot=question] #exitFilm { background: var(--ink); color: var(--paper); }
+#film[data-shot=question][data-held=true] { animation: none; }
+#filmLaunch {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100vw - 36px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  z-index: 2;
+}
+#filmLookup {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  position: relative;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 30px;
+  padding: 4px 5px 4px 42px;
+  box-shadow: 0 10px 30px #211d1724;
+}
+#filmLookup svg {
+  position: absolute;
+  left: 16px;
+  width: 18px;
+  stroke: var(--soft);
+  fill: none;
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+#filmQuery {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 10px 8px;
+  font-size: 16px;
+  outline: none;
+}
+#filmLookup button {
+  flex: none;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 24px;
+  background: var(--accent);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 500;
+}
+#filmChips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+#filmChips button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--paper) 90%, transparent);
+  border: 1px solid var(--rule);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  backdrop-filter: blur(6px);
+}
+#filmChips button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#chapters {
+  display: none;
+}
+@media (min-width: 761px) {
+  #explore.telling #chapters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: absolute;
+    left: 0;
+    top: 158px;
+    width: min(360px, 100%);
+    z-index: 3;
+  }
+  #chapters button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--paper) 84%, transparent);
+    border: 1px solid var(--rule);
+    backdrop-filter: blur(8px);
+    color: var(--ink);
+  }
+  #chapters button[aria-current] {
+    border-color: var(--accent);
+    background: var(--paper);
+    box-shadow: 0 4px 16px #211d171c;
+  }
+  #chapters svg {
+    width: 26px;
+    height: 26px;
+    flex: none;
+    padding: 5px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--paper);
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+  }
+  #chapters button[aria-current] svg {
+    background: var(--accent);
+  }
+  #chapters strong {
+    display: block;
+    font-size: 15px;
+    font-weight: 550;
+    line-height: 1.2;
+  }
+  #chapters small {
+    display: block;
+    font-size: 12px;
+    color: var(--soft);
+    margin-top: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #stops.invite button svg {
+    animation: pin-invite 0.9s var(--out) 1;
+  }
+  #stops.invite button:nth-child(2) svg { animation-delay: 140ms; }
+  #stops.invite button:nth-child(3) svg { animation-delay: 280ms; }
+  #stops.invite button:nth-child(4) svg { animation-delay: 420ms; }
+  @keyframes pin-invite {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.18); box-shadow: 0 0 0 2px var(--paper), 0 0 0 7px color-mix(in srgb, var(--accent) 45%, transparent); }
+    100% { transform: scale(1); }
+  }
+}
+#cardExplore {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+#cardExplore button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 24px;
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+}
+#cardExplore #cardYourCity {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+#dateJump {
+  border-radius: 18px;
+  padding: clamp(20px, 5vw, 28px);
+  width: min(400px, 94vw);
+}
+#dateJump h2 {
+  font-size: 26px;
+  margin: 0 0 16px;
+}
+#dateJump .close {
+  width: 40px;
+  height: 40px;
+  color: var(--soft);
+}
+#extremes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+#extremes button {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--alt);
+  border: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#extremes button[aria-current] {
+  border-color: var(--accent);
+}
+#extremes span {
+  font-size: 12px;
+  color: var(--soft);
+}
+#extremes strong {
+  font-size: 20px;
+  font-weight: 550;
+  letter-spacing: -0.03em;
+}
+#extremes small {
+  font-size: 12px;
+  color: var(--accent);
+}
+#pickDate label {
+  display: block;
+  font-size: 13px;
+  color: var(--soft);
+  margin-bottom: 8px;
+}
+#pickDate .dateRow {
+  display: flex;
+  gap: 8px;
+}
+#dateInput {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  background: var(--alt);
+}
+#pickDate .solid {
+  border-radius: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+}
 #exitFilm {
   position: absolute;
   bottom: max(16px, env(safe-area-inset-bottom));
@@ -1887,7 +2167,8 @@ html:has(#film:not([hidden])) { overflow: hidden; }
   #filmStage { left: 72%; }
   #exitFilm { left: 27%; }
   #film[data-shot=question] #exitFilm { left: 50%; }
-  #film[data-shot=question] #filmTitle { width: 90%; font-size: min(7vw, 11svh); top: 31%; }
+  #film[data-shot=question] #filmTitle { width: 90%; font-size: min(6.5vw, 9.5svh); top: 26%; }
+  #filmLaunch { top: 56%; }
   #panorama::after { background: linear-gradient(var(--paper) 12%,color-mix(in srgb,var(--paper) 86%,transparent) 50%,transparent 79%); }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1897,6 +2178,7 @@ html:has(#film:not([hidden])) { overflow: hidden; }
   #panorama canvas { animation: approach var(--film-duration) ease-out both; transition: opacity 2.1s ease; }
   #filmStage { transition: transform .85s var(--out), opacity .48s ease, width .6s var(--out), left .6s var(--out), top .6s var(--out); }
   #film[data-shot=question] { animation: depart .65s ease-in calc(var(--closing-duration) - .65s) both; }
+  #film[data-shot=question][data-held=true] { animation: none; }
   @keyframes depart { from { opacity: 1; } to { opacity: 0; } }
   #lens { transition: opacity .38s, transform .6s var(--out), background-color .65s; }
   #film[data-shot=print] #lens { transition-duration: .2s; }

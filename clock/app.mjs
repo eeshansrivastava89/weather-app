@@ -14,7 +14,7 @@ import { openGallery, paintCard, saveScene, postcardHash, readPostcard, thumbnai
 import { identity } from '../seasons/identity.mjs'
 import { landscape } from '../seasons/print.mjs'
 import { replay, hold } from './replay.mjs'
-import { symbol } from './stories.mjs'
+import { symbol, yearExtremes } from './stories.mjs'
 import { storyContext, storyText } from '../seasons/story.mjs'
 import { moment, paintMoment } from '../seasons/moment.mjs'
 import { dial, geometry, hit, markerPosition, fmtDate } from './dial.mjs'
@@ -124,7 +124,10 @@ function resetCard(message = '') {
   label($('#sheet'), message)
 }
 function displayCard(frame, style) {
-  const redraw = openGallery(gallery, frame, style, metrics, geo)
+  const redraw = openGallery(gallery, frame, style, metrics, geo, () => {
+    closeCard(new Event('click'))
+    openPicker(data?.place)
+  })
   refreshCard = null
   if (frame.air) return
   // The dial can defer rebuilding while a story is held. Fill only the
@@ -276,6 +279,12 @@ function endOpening() {
   opening = null
   $('#story').classList.remove('opening', 'unfold')
   showDay()
+  if (!reduced.matches && geo?.stops?.length) {
+    const stops = $('#stops')
+    stops.classList.remove('invite')
+    void stops.offsetWidth
+    stops.classList.add('invite')
+  }
 }
 function openingFrame(t) {
   if (opening.start == null) {
@@ -395,8 +404,15 @@ async function load(place, refresh = false, source = 'initial') {
     if (!refresh && source === 'initial' && !fromCard && !zip && !linked && returning && result.days.length > 1)
       metrics?.action('place_resumed')
     metrics?.rendered(key, result.days.length, result.complete, false, year.place)
+    const filmChips = ['mumbai', 'rio', 'honolulu', 'nyc', 'interlaken', 'albuquerque']
+      .map((k) => choices.find((p) => p.key === k))
+      .filter((p) => p && locationKey(p) !== key)
+      .slice(0, 4)
     await arrival?.reveal({
       city: escapeName(place.place), geo, year, metric, dark,
+      chips: filmChips,
+      onPick: (row) => load(row, false, 'suggestion'),
+      onSearch: (text) => openPicker(data?.place, text),
       done: () => { if (!signal.aborted) beginOpening() },
     })
     signal.throwIfAborted()
@@ -677,8 +693,47 @@ function dismissStory(input) {
   plot.focus({ preventScroll: true })
 }
 $('#dismissStory').onclick = () => dismissStory('close')
+function selectStory(stop, input = 'marker') {
+  if (!stop) return
+  metrics?.story(locationKey(data.place), stop, input)
+  // Select before pausing so a late archive waits for this comparison.
+  highlight = stop
+  if (playing) {
+    playing.hand = stop.index
+    play(false)
+  } else {
+    index = stop.index
+    showDay()
+  }
+  examine('dial')
+}
+function stepStory(delta) {
+  if (!highlight || !geo?.stops?.length) return
+  const i = geo.stops.indexOf(highlight)
+  if (i < 0) return
+  const next = geo.stops[(i + delta + geo.stops.length) % geo.stops.length]
+  if (!reduced.matches) dissolve($('#scene'), 240)
+  selectStory(next, 'marker')
+}
+$('#prevStory').onclick = () => stepStory(-1)
+$('#nextStory').onclick = () => stepStory(1)
+let swipeStart
+$('#comparison').onpointerdown = (e) => {
+  if (e.button || playing || !geo?.stops || geo.stops.length < 2) return
+  swipeStart = { id: e.pointerId, x: e.clientX, y: e.clientY }
+}
+$('#comparison').onpointerup = (e) => {
+  if (!swipeStart || swipeStart.id !== e.pointerId) return
+  const dx = e.clientX - swipeStart.x,
+    dy = e.clientY - swipeStart.y
+  swipeStart = null
+  if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.4) stepStory(dx < 0 ? 1 : -1)
+}
+$('#comparison').onpointercancel = () => {
+  swipeStart = null
+}
 document.addEventListener('click', (event) => {
-  if (!highlight || event.defaultPrevented || event.target.closest('button, a, dialog, .plate')) return
+  if (!highlight || event.defaultPrevented || event.target.closest('button, a, dialog, .plate, #chapters')) return
   dismissStory('outside')
 })
 addEventListener('keydown', (e) => {
@@ -686,31 +741,25 @@ addEventListener('keydown', (e) => {
 })
 function markStops() {
   const group = $('#stops')
+  const chapters = $('#chapters')
   group.hidden = !geo.stops.length
+  const items = geo.stops.map((stop) => {
+    const row = geo.rows[stop.index]
+    const words = storyText(stop, metric, storyContext(stop, year))
+    return { stop, row, words }
+  })
   group.replaceChildren(
-    ...geo.stops.map((stop) => {
-      const row = geo.rows[stop.index]
+    ...items.map(({ stop, row, words }) => {
       const [x, y] = markerPosition(row)
       const pin = document.createElement('button')
       pin.style.setProperty('--x', x)
       pin.style.setProperty('--y', y)
       pin.innerHTML = symbol(stop.kind)
-      const words = storyText(stop, metric, storyContext(stop, year))
       pin.title = dayName(row.date) + ' · ' + words.headline + ' · ' + words.title
       pin.ariaLabel = 'Show comparison for ' + pin.title
       pin.onclick = () => {
         if (highlight === stop && !playing) return dismissStory('marker')
-        metrics?.story(locationKey(data.place), stop, 'marker')
-        // Select before pausing so a late archive waits for this comparison.
-        highlight = stop
-        if (playing) {
-          playing.hand = stop.index
-          play(false)
-        } else {
-          index = stop.index
-          showDay()
-        }
-        examine('dial')
+        selectStory(stop, 'marker')
       }
       // A drag can start on a pin. Transfer it to the dial once the
       // pointer leaves the tap tolerance, without snapping to the stop.
@@ -725,6 +774,29 @@ function markStops() {
       return pin
     }),
   )
+  chapters.replaceChildren(
+    ...items.map(({ stop, row, words }, i) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.innerHTML =
+        symbol(stop.kind) +
+        '<span><strong>' +
+        words.headline +
+        '</strong><small>' +
+        dayName(row.date) +
+        ' · ' +
+        (i + 1) +
+        ' of ' +
+        items.length +
+        '</small></span>'
+      b.onclick = () => {
+        if (highlight === stop && !playing) return dismissStory('marker')
+        if (!reduced.matches) dissolve($('#scene'), 240)
+        selectStory(stop, 'marker')
+      }
+      return b
+    }),
+  )
 }
 $('#instrument').style.setProperty('--hold', hold + 'ms')
 const storyCanvas = $('#weekArt')
@@ -737,14 +809,25 @@ function paintStory() {
 }
 function showComparison(model) {
   const group = $('#stops')
-  const active = group.children[geo.stops.indexOf(highlight)]
+  const chapters = $('#chapters')
+  const activeIndex = geo.stops.indexOf(highlight)
+  const active = group.children[activeIndex]
   const previous = group.querySelector('[aria-current]')
   if (previous !== active) {
     previous?.removeAttribute('aria-current')
     active?.setAttribute('aria-current', 'true')
   }
+  const activeChapter = chapters.children[activeIndex]
+  const previousChapter = chapters.querySelector('[aria-current]')
+  if (previousChapter !== activeChapter) {
+    previousChapter?.removeAttribute('aria-current')
+    activeChapter?.setAttribute('aria-current', 'true')
+  }
   const panel = $('#comparison')
+  const nav = !!highlight && !playing && geo.stops.length > 1
+  $('#prevStory').hidden = $('#nextStory').hidden = !nav
   $('#dismissStory').hidden = !highlight
+  chapters.hidden = !highlight || !geo.stops.length
   panel.hidden = !highlight
   panel.classList.toggle('timed', !!playing && !!highlight)
   $('#explore').classList.toggle('telling', !!highlight)
@@ -997,6 +1080,66 @@ function seek(i, input = 'step') {
 $('#prev').onclick = () => seek((playing?.hand ?? index) - 1)
 $('#next').onclick = () => seek((playing?.hand ?? index) + 1)
 $('#reset').onclick = () => seek(data.days.length - 1)
+const dateJump = $('#dateJump')
+function formatExtreme(item) {
+  if (item.kind === 'hot' || item.kind === 'cold') return temp(item.value) + (metric ? 'C' : 'F')
+  if (item.kind === 'wet')
+    return metric
+      ? item.value.toFixed(1) + ' mm'
+      : item.value < 0.127
+        ? '<0.01 in'
+        : (item.value / 25.4).toFixed(2) + ' in'
+  const mins = Math.round(item.value * 60)
+  return Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm'
+}
+function jumpTo(targetIndex) {
+  if (targetIndex < 0 || !data) return
+  dateJump.close()
+  if (!reduced.matches && targetIndex !== index) dissolve($('#scene'), 240)
+  seek(targetIndex, 'step')
+}
+function openDateJump() {
+  if (!data || data.days.length < 2 || highlight || playing) return
+  const list = $('#extremes')
+  const items = yearExtremes(year.days)
+  list.replaceChildren(
+    ...items.map((item) => {
+      const b = document.createElement('button')
+      b.type = 'button'
+      if (item.index === index) b.setAttribute('aria-current', 'true')
+      b.innerHTML =
+        '<span>' +
+        item.label +
+        '</span><strong>' +
+        formatExtreme(item) +
+        '</strong><small>' +
+        dayName(item.date) +
+        '</small>'
+      b.onclick = () => jumpTo(item.index)
+      return b
+    }),
+  )
+  const input = $('#dateInput')
+  input.min = year.days[0].date
+  input.max = year.days.at(-1).date
+  input.value = year.days[index].date
+  dateJump.showModal()
+}
+$('#hub').onclick = openDateJump
+$('#hub').onkeydown = (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    openDateJump()
+  }
+}
+$('#pickDate').onsubmit = (e) => {
+  e.preventDefault()
+  const chosen = $('#dateInput').value
+  if (!chosen || !year) return
+  let target = year.days.findIndex((d) => d.date === chosen)
+  if (target < 0) target = year.days.findIndex((d) => d.date >= chosen)
+  jumpTo(target < 0 ? year.days.length - 1 : target)
+}
 const plot = $('#plot')
 plot.onkeydown = (e) => {
   if (!data) return

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { shiftDate } from './feed.mjs'
 import { screenplay } from './film.mjs'
+import { yearExtremes } from './stories.mjs'
 import { storyContext, storyText } from '../seasons/story.mjs'
 
 function fixture(kind, a, b, half = 14) {
@@ -95,4 +96,22 @@ test('no visible difference or unsupported model story falls back to a dated ran
       [reel.day.reading.low, reel.day.reading.high].map((n) => Math.round(n) + '°C'),
     )
   }
+})
+
+test('yearExtremes derives hottest, coldest, wettest and longest days from loaded records', () => {
+  const days = [
+    { date: '2026-01-10', length: 8.5, reading: { low: -4, high: 3, rain: 0 } },
+    { date: '2026-06-21', length: 16.0, reading: { low: 14, high: 26, rain: 12.4 } },
+    { date: '2026-08-05', length: 14.5, reading: { low: 18, high: 35, rain: 0 } },
+  ]
+  assert.deepEqual(
+    yearExtremes(days).map(({ kind, date }) => [kind, date]),
+    [
+      ['hot', '2026-08-05'],
+      ['cold', '2026-01-10'],
+      ['wet', '2026-06-21'],
+      ['daylight', '2026-06-21'],
+    ],
+  )
+  assert.deepEqual(yearExtremes([days[0]]), [])
 })
