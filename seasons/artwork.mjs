@@ -235,8 +235,7 @@ function drawStamp(c, clock, temperature) {
 
 // A portrait or landscape postcard. Rasterize the colophon too so provenance travels
 // with the exported PNG. No remote fonts, images or live DOM measurements.
-export function makePrint(frame, { dark = false, metric = true, clock, wide = false } = {}) {
-  const paper = document.createElement('canvas')
+export function makePrint(frame, { dark = false, metric = true, clock, wide = false } = {}, paper = document.createElement('canvas')) {
   const ratio = 2
   const width = wide ? 1350 : 900
   const height = wide ? 900 : 1125

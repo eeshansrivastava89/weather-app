@@ -1021,7 +1021,7 @@ async function checkColdCards(browser, now, intercept, errors, output) {
   }
   const today = now.toISOString().slice(0, 10)
   for (const link of [storyURL, site + '/#postcard=' + today + '&city=interlaken&unit=C&layout=landscape']) {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' })
     page.setDefaultTimeout(6000)
     page.on('pageerror', error => errors.push(error.message))
     await page.clock.setFixedTime(now)
@@ -1047,6 +1047,8 @@ async function checkColdCards(browser, now, intercept, errors, output) {
       await page.waitForSelector('#shareCard')
       const before = await card.getAttribute('aria-label')
       assert.match(before, /Visibility Unavailable/)
+      const originalCanvas = await card.elementHandle()
+      await card.evaluate(canvas => Promise.all(canvas.getAnimations().map(a => a.finished)))
       const original = page.url()
       const capture = async stage => {
         if (output) await page.screenshot({ path: resolve(output, browser.browserType().name() + '-' + kind + '-' + stage + '.png') })
@@ -1054,6 +1056,9 @@ async function checkColdCards(browser, now, intercept, errors, output) {
       await capture('before')
       release()
       await page.waitForSelector('#sheet canvas[aria-label*="Visibility · model"]')
+      assert.ok(await originalCanvas.evaluate(canvas => canvas.isConnected &&
+        !canvas.getAnimations().length && getComputedStyle(canvas).opacity === '1'),
+        'the update keeps the original artwork mounted without replaying the entrance')
       const after = await card.getAttribute('aria-label')
       assert.equal(after.split('Visibility · model')[0], before.split('Visibility Unavailable')[0])
       assert.ok(after.includes(kind === 'daily' ? '8 km' : '5 mi'))

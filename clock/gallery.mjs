@@ -99,14 +99,14 @@ export function thumbnail(canvas, land, air) {
 
 // The PNG freezes the visible reading. The link redraws it from the
 // recipient's available history, which can change after the card is sent.
-export function paintCard(frame, style, geo) {
+export function paintCard(frame, style, geo, paper) {
   // Render from the same year as the dial. A shared link can select a
   // different palette or unit from the recipient's own clock.
   const clock = document.createElement('canvas')
   const face = dial(clock, { miniature: true })
   face.setup(geo, style.metric, style.dark)
   face.draw({ geo, index: geo.rows.findIndex((row) => row.date === frame.date) })
-  const card = makePrint(frame, { ...style, clock })
+  const card = makePrint(frame, { ...style, clock }, paper)
   clock.width = 0
   card.classList.toggle('wide', !!style.wide)
   return card
@@ -119,7 +119,7 @@ export function openGallery(dialog, frame, style, metrics, geo) {
     input = find('cardLink')
   const share = find('shareCard'),
     download = find('artAction')
-  let card = paintCard(frame, style, geo)
+  const card = paintCard(frame, style, geo)
   const url = location.href
   const title = frame.place.name.split(',')[0] + ' · ' + editionDate(frame)
   const note =
@@ -184,12 +184,8 @@ export function openGallery(dialog, frame, style, metrics, geo) {
       }
     })
   }
-  // Keep focus, share attribution and the download target on the same
-  // open postcard. Swap the finished canvas without a blank frame.
+  // Reuse the canvas so the delivery animation runs only on first open.
   return (updated) => {
-    if (!dialog.open || !card.isConnected) return
-    const next = paintCard(updated, style, geo)
-    card.replaceWith(next)
-    card = next
+    if (dialog.open && card.isConnected) paintCard(updated, style, geo, card)
   }
 }
