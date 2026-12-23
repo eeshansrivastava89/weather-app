@@ -17,7 +17,7 @@ export function prepareGlobe() {
 
 // The flight and the weather load run concurrently. Landing stops all
 // canvas work, but keeps the route mounted through the cover's exit.
-export function travel(plate, from, to, dark, reduced) {
+export function travel(plate, from, to, dark, reduced, trail = []) {
   const trip = route(from, to)
   if (trip.km < .1) return
   const layer = document.createElement('canvas')
@@ -50,7 +50,7 @@ export function travel(plate, from, to, dark, reduced) {
   function resize() {
     if (closed) return
     try {
-      paint = globe(layer, earth, trip, dark)
+      paint = globe(layer, earth, trip, dark, trail)
       render()
     } catch {
       stop()
@@ -106,6 +106,7 @@ export function dissolve(host, ms) {
 
 const key = 'weather.last-place'
 const historyKey = 'weather.recent'
+const visited = []
 function valid(entry) {
   return (
     entry &&
@@ -132,6 +133,7 @@ export function recentPlaces() {
   }
 }
 export function clearPlaces() {
+  visited.length = 0
   try {
     localStorage.removeItem(historyKey)
     localStorage.removeItem(key)
@@ -147,6 +149,36 @@ export function remember({ latitude, longitude, place }, chosen = false) {
     }
   } catch {}
 }
+export function passportTrail(from, to, recent) {
+  const same = (a, b) => Math.abs(a.latitude - b.latitude) < 0.02 && Math.abs(a.longitude - b.longitude) < 0.02
+  const source = recent === undefined ? recentPlaces() : recent
+  const combined = recent === undefined ? [...visited, ...[...source].reverse()] : [...source].reverse()
+  const points = []
+  for (const row of combined) {
+    if (!points.length || !same(points.at(-1), row)) points.push(row)
+  }
+  if (from && (!points.length || !same(points.at(-1), from))) points.push(from)
+  if (recent === undefined && from && (!visited.length || !same(visited.at(-1), from))) visited.push(from)
+  const legs = []
+  let totalKm = 0
+  for (let i = 1; i < points.length; i++) {
+    const leg = route(points[i - 1], points[i])
+    if (leg.km >= 1) {
+      legs.push(leg)
+      totalKm += leg.km
+    }
+  }
+  if (from && to) {
+    const active = route(from, to)
+    if (active.km >= 1) totalKm += active.km
+  }
+  const unique = []
+  for (const p of [...points, to].filter(Boolean)) {
+    if (!unique.some((u) => same(u, p))) unique.push(p)
+  }
+  return { legs: legs.slice(-5), placesCount: unique.length, totalKm }
+}
+
 export function lastPlace() {
   try {
     const row = JSON.parse(localStorage.getItem(key))

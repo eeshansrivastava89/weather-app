@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { emerge } from '../seasons/studio.mjs'
 import { route, coast, flightFrame } from './globe.mjs'
-import { lastPlace, remember } from './journey.mjs'
+import { lastPlace, remember, passportTrail } from './journey.mjs'
 
 const place = (latitude, longitude) => ({ latitude, longitude })
 const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0)
@@ -109,4 +109,14 @@ test('only validated coordinates and a place label survive reload, never a raw Z
     if (original) Object.defineProperty(globalThis, 'localStorage', original)
     else delete globalThis.localStorage
   }
+})
+
+test('passportTrail builds prior legs and total distance from recent places without extra storage', () => {
+  const seattle = { latitude: 47.60621, longitude: -122.33207, place: 'Seattle, Washington, USA' }
+  const mumbai = { latitude: 19.07283, longitude: 72.88261, place: 'Mumbai, Maharashtra, India' }
+  const rio = { latitude: -22.90642, longitude: -43.18223, place: 'Rio de Janeiro, Brazil' }
+  const trail = passportTrail(mumbai, rio, [mumbai, seattle])
+  assert.equal(trail.legs.length, 1)
+  assert.equal(trail.placesCount, 3)
+  assert.ok(trail.totalKm > 20000)
 })

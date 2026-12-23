@@ -65,7 +65,7 @@ export function welcome(reduced, choose) {
     cover.inert = false
     cover.hidden = true
     cover.classList.remove('traveling', 'long')
-    $('#departure').textContent = $('#distance').textContent = ''
+    $('#departure').textContent = $('#distance').textContent = $('#trailNote').textContent = ''
     block(!!session)
   }
   function start(city, intro, signal) {
@@ -124,13 +124,23 @@ export function welcome(reduced, choose) {
     } else wait()
     return {
       invitation,
-      route(from, to, km, metric) {
+      route(from, to, km, metric, trail) {
         const distance = metric ? km : km / 1.609344
         const digits = distance < 10 ? 1 : 0
         $('#distance').textContent = distance.toLocaleString('en-US', { maximumFractionDigits: digits }) +
           (metric ? ' km' : ' mi')
         $('#departure').textContent = from
         $('#arrivalCity').textContent = to
+        if (trail && trail.placesCount >= 3 && trail.totalKm > km + 1) {
+          const total = metric ? trail.totalKm : trail.totalKm / 1.609344
+          $('#trailNote').textContent =
+            trail.placesCount +
+            ' places · ' +
+            Math.round(total).toLocaleString('en-US') +
+            (metric ? ' km explored' : ' mi explored')
+        } else {
+          $('#trailNote').textContent = ''
+        }
         cover.classList.add('traveling')
         cover.classList.toggle('long', from.length + to.length > 18)
       },

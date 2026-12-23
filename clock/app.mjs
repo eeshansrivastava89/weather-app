@@ -1,11 +1,21 @@
 import { firstVisit, welcome } from './welcome.mjs'
 import { picker } from './picker.mjs'
-import { travel, prepareGlobe, dissolve, landscapeMs, dialMs, remember, lastPlace } from './journey.mjs'
+import {
+  travel,
+  prepareGlobe,
+  dissolve,
+  landscapeMs,
+  dialMs,
+  remember,
+  lastPlace,
+  recentPlaces,
+  passportTrail,
+} from './journey.mjs'
 import { measurement } from './metrics.mjs'
 import { airFor, airReading, airNote, completedAir } from './air.mjs'
 import { airAt } from '../seasons/air.mjs'
 import { fresh as isFresh } from './weather.mjs'
-import { locations } from './search.mjs'
+import { locations, contrastPlace, surprisePlace } from './search.mjs'
 import { condition, intervalMs, intervalStart } from './feed.mjs'
 import { climate, composeYear, places, examples } from '../seasons/year.mjs'
 import { visibleRise, ridgeTemperature } from '../seasons/snow.mjs'
@@ -98,13 +108,43 @@ function examine(input) {
   if (!metrics || !data) return
   metrics.examine(locationKey(data.place), data.days[index].date, index < data.days.length - 1, input)
 }
+let contrastTarget
+$('#hopContrast').onclick = () => {
+  if (!contrastTarget) return
+  play(false)
+  load(contrastTarget, false, 'suggestion')
+}
+$('#hopSurprise').onclick = () => {
+  const next = surprisePlace(data?.place, recentPlaces())
+  if (!next) return
+  play(false)
+  load(next, false, 'suggestion')
+}
+function updateWander(d, age) {
+  const bar = $('#wander')
+  const ready = data && !data.preview && data.days.length > 1
+  bar.hidden = !ready
+  if (!ready) return
+  if (!contrastTarget || locationKey(contrastTarget) === locationKey(data.place)) {
+    contrastTarget = contrastPlace(data.place, recentPlaces(), d.t)
+  }
+  if (!contrastTarget) {
+    bar.hidden = true
+    return
+  }
+  const name = escapeName(contrastTarget.place)
+  label(
+    $('#hopContrast'),
+    age === 0 ? 'Opposite weather · ' + name + ' →' : 'See ' + dayName(d.date) + ' in ' + name + ' →',
+  )
+}
 const openPicker = picker(choices, (row, source) => load(row, false, source), metrics)
 $('#place').onclick = () => {
   metrics?.cancel()
   play(false)
-  openPicker(data?.place)
+  openPicker(data?.place, '', data?.days?.[index]?.t ?? null)
 }
-const welcomeView = welcome(reduced, () => openPicker(data?.place))
+const welcomeView = welcome(reduced, () => openPicker(data?.place, '', data?.days?.[index]?.t ?? null))
 $('#demo').onclick = () => {
   window.scrollTo({ top: 0, behavior: 'instant' })
   load(choices.find((place) => place.key === 'seattle'), false, 'demo')
@@ -345,8 +385,9 @@ async function load(place, refresh = false, source = 'initial') {
       $('#showArt').disabled = true
       highlight = null
       if (arrival && !intro) {
-        flight = travel($('#travelFace'), data.place, place, dark, reduced)
-        if (flight) arrival.route(escapeName(data.place.place), escapeName(place.place), flight.km, metric)
+        const trail = passportTrail(data.place, place)
+        flight = travel($('#travelFace'), data.place, place, dark, reduced, trail.legs)
+        if (flight) arrival.route(escapeName(data.place.place), escapeName(place.place), flight.km, metric, trail)
       }
     }
     const journey = flight
@@ -520,6 +561,7 @@ function updateStories() {
 
 function present(fresh, place, selected) {
   highlight = null
+  contrastTarget = null
   if (!fresh.preview) scheduleRefresh(intervalStart(fresh.loaded) + intervalMs)
 
   data = { ...fresh, place, stale: !isFresh(fresh), rise: visibleRise(fresh.terrain, fresh.rises) }
@@ -874,6 +916,7 @@ function showDay(paint = true) {
         : age + ' days ago'
   $('#reset').disabled = !!data.preview || (age === 0 && !highlight && !playing)
   $('#reset').classList.toggle('active', age > 0 && !data.preview)
+  updateWander(d, age)
   $('#prev').disabled = index === 0
   $('#next').disabled = age === 0
   if (!playing) playbackButton()

@@ -578,7 +578,39 @@ dialog h2 {
   overscroll-behavior: contain;
   position: relative;
   margin-top: 10px;
-  padding: 0 calc(var(--pad) - 10px) var(--pad);
+  padding: 0 calc(var(--pad) - 10px) calc(var(--pad) + 12px);
+  mask-image: linear-gradient(#000 0, #000 calc(100% - 28px), transparent);
+  -webkit-mask-image: linear-gradient(#000 0, #000 calc(100% - 28px), transparent);
+}
+#atlasActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px var(--pad) 0;
+}
+#atlasActions button {
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 18px;
+  background: var(--alt);
+  border: 1px solid var(--rule);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+#atlasActions button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#matches button.atlasRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#matches .climateRing {
+  flex: none;
+  color: var(--soft);
 }
 #matches .section, #clearPlaces {
   font-size: 13px;
@@ -1538,8 +1570,53 @@ html:has(#gallery[open]) { overflow: hidden; }
 /* Preserve the height of the daily readings and the dial's touch targets. */
 #explore:is(.telling,.playing) #localTime { display: none; }
 #explore.telling #insight { white-space: nowrap; overflow: hidden; }
-#explore.telling :is(#when, .reading, #facts, #insight),
-#explore.playing :is(#facts, #condition small) { visibility: hidden; }
+#explore.telling :is(#when, .reading, #facts, #insight, #wander),
+#explore.playing :is(#facts, #condition small, #wander) { visibility: hidden; }
+#wander {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+#wander button {
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 18px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 78%, transparent);
+  border: 1px solid var(--rule);
+  backdrop-filter: blur(8px);
+}
+#wander button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#explore.night #wander button {
+  background: rgb(24 29 43 / 0.52);
+  color: #fff5df;
+  border-color: rgb(255 239 210 / 0.25);
+}
+#explore.night #wander button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (max-width: 760px) {
+  #wander {
+    grid-column: 1/-1;
+    margin-top: 6px;
+    gap: 6px;
+  }
+  #wander button {
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 760px) and (max-height: 780px), (max-height: 540px) {
+  #wander { display: none; }
+}
 /* Expand into the hidden reading area, leaving the skyline clear. */
 @media (max-width: 599px) and (max-height: 780px) and (orientation: portrait) {
   .plate { transform-origin: center bottom; }
@@ -1633,6 +1710,16 @@ html:has(#arrival:not([hidden])) { overflow: hidden; }
   font: italic clamp(18px,4.4vw,26px)/1.25 Georgia, serif;
   letter-spacing: -.02em;
   color: var(--accent);
+}
+#trailNote {
+  display: block;
+  margin-top: 8px;
+  font: 500 clamp(11px, 1.5svh, 13px)/1.2 var(--mono);
+  letter-spacing: 0.05em;
+  color: var(--soft);
+}
+#trailNote:empty {
+  display: none;
 }
 #skipIntro, #changeCity {
   min-height: 44px;

@@ -2,7 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { gunzipSync } from 'node:zlib'
 import { readFileSync } from 'node:fs'
-import { catalogue, groups, locations, rank } from './search.mjs'
+import {
+  catalogue,
+  groups,
+  locations,
+  rank,
+  contrastPlace,
+  surprisePlace,
+  nearestCity,
+  ringMarkup,
+  atlasMeta,
+} from './search.mjs'
 import { remember, recentPlaces, clearPlaces, lastPlace } from './journey.mjs'
 import { examples, places } from '../seasons/year.mjs'
 
@@ -111,4 +121,15 @@ test('only five successful choices survive, timestamps expire independently and 
   assert.deepEqual(recentPlaces(), [])
   assert.equal(lastPlace(), undefined)
   assert.equal(saved.size, 0)
+})
+
+test('climate atlas, contrast hopping, surprise deck and on-device nearest city work offline', () => {
+  const seattle = choices.find((p) => p.key === 'seattle')
+  const opp = contrastPlace(seattle, [], 2)
+  assert.ok(opp && opp.place !== seattle.place && opp.latitude < 0)
+  const fresh = surprisePlace(seattle, [opp], 0.25)
+  assert.ok(fresh && fresh.place !== seattle.place && fresh.place !== opp.place)
+  const near = nearestCity(47.61, -122.33, cities, choices)
+  assert.match(near.place, /^Seattle/)
+  assert.match(ringMarkup(atlasMeta.interlaken.months), /<svg.*<line/)
 })

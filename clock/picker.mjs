@@ -1,4 +1,16 @@
-import { catalogue, groups, rank, samePlace, locations } from './search.mjs'
+import {
+  catalogue,
+  groups,
+  rank,
+  samePlace,
+  locations,
+  atlasMeta,
+  atlasGroups,
+  ringMarkup,
+  contrastPlace,
+  surprisePlace,
+  nearestCity,
+} from './search.mjs'
 import { recentPlaces, clearPlaces } from './journey.mjs'
 import { unpack } from './shared.mjs'
 
@@ -8,13 +20,24 @@ export function picker(choices, choose, metrics) {
   const list = dialog.querySelector('#matches')
   const status = dialog.querySelector('#searchStatus')
   const clear = dialog.querySelector('#clearPlaces')
-  let current, recent, timer, request, loading, active, submitted, error, searched
+  const actions = dialog.querySelector('#atlasActions')
+  const nearMe = dialog.querySelector('#nearMe')
+  const opposite = dialog.querySelector('#pickOpposite')
+  const surprise = dialog.querySelector('#pickSurprise')
+  let current, currentTemp, recent, timer, request, loading, active, submitted, error, searched
   let index = [],
     buttons = [],
     remote = []
   function cancel() {
     clearTimeout(timer)
     request?.abort()
+  }
+  function pick(row, source) {
+    if (!row) return
+    cancel()
+    dialog.close()
+    const { place, latitude, longitude, zip, key } = row
+    choose({ place, latitude, longitude, zip, ...(key ? { key } : {}) }, source)
   }
   function select(button) {
     active?.setAttribute('aria-selected', 'false')
@@ -40,16 +63,22 @@ export function picker(choices, choose, metrics) {
       b.tabIndex = -1
       b.setAttribute('aria-selected', 'false')
       const [name, ...area] = row.place.split(', ')
-      const detail = document.createElement('small')
-      detail.textContent = area.join(', ')
-      b.append(name, detail)
-      b.place = row
-      b.onclick = () => {
-        cancel()
-        dialog.close()
-        const { place, latitude, longitude, zip } = row
-        choose({ place, latitude, longitude, zip }, source)
+      const meta = row.key && atlasMeta[row.key]
+      if (meta) {
+        b.className = 'atlasRow'
+        b.innerHTML = ringMarkup(meta.months)
+        const text = document.createElement('span')
+        const detail = document.createElement('small')
+        detail.textContent = [...area, meta.hook].filter(Boolean).join(' · ')
+        text.append(name, detail)
+        b.append(text)
+      } else {
+        const detail = document.createElement('small')
+        detail.textContent = area.join(', ')
+        b.append(name, detail)
       }
+      b.place = row
+      b.onclick = () => pick(row, source)
       list.append(b)
       buttons.push(b)
     }
@@ -72,14 +101,20 @@ export function picker(choices, choose, metrics) {
     buttons = []
     if (!keep) list.parentElement.scrollTop = 0
     clear.hidden = !!text || !recent.length
+    if (actions) actions.hidden = !!text
     if (!text) {
       const available = groups(choices, recent, current)
       clear.textContent = available.recent.length ? 'Clear' : 'Clear history'
       add(available.recent, 'recent', 'Recent')
-      add(available.explore, 'suggestion', 'Explore')
+      for (const group of atlasGroups) {
+        const inGroup = available.explore.filter((row) => atlasMeta[row.key]?.group === group)
+        add(inGroup, 'suggestion', group)
+      }
+      const ungrouped = available.explore.filter((row) => !atlasMeta[row.key]?.group)
+      add(ungrouped, 'suggestion', 'Explore')
     } else add(rows, numeric ? 'zip' : 'search')
-    status.classList.toggle('count', !!buttons.length)
-    status.textContent = buttons.length ? buttons.length + ' locations' : message
+    status.classList.toggle('count', !!buttons.length && !message)
+    status.textContent = message || (buttons.length ? buttons.length + ' locations' : '')
     query.setAttribute('aria-expanded', String(!!buttons.length))
   }
   function report() {
@@ -153,6 +188,41 @@ export function picker(choices, choose, metrics) {
     query.focus()
     render()
   }
+  if (opposite) {
+    opposite.onclick = () => pick(contrastPlace(current, recent, currentTemp), 'suggestion')
+  }
+  if (surprise) {
+    surprise.onclick = () => pick(surprisePlace(current, recent), 'suggestion')
+  }
+  if (nearMe) {
+    nearMe.onclick = () => {
+      if (!navigator.geolocation) {
+        status.classList.remove('count')
+        status.textContent = 'Location unavailable in this browser. Type a city or ZIP.'
+        return
+      }
+      status.classList.remove('count')
+      status.textContent = 'Finding your nearest city…'
+      navigator.geolocation.getCurrentPosition(
+        async ({ coords }) => {
+          if (!dialog.open) return
+          await loading
+          const hit = nearestCity(coords.latitude, coords.longitude, index, choices)
+          if (hit) pick(hit, 'search')
+          else {
+            status.classList.remove('count')
+            status.textContent = 'Could not match your location. Type a city or ZIP.'
+          }
+        },
+        () => {
+          if (!dialog.open) return
+          status.classList.remove('count')
+          status.textContent = 'Location permission unavailable. Type a city or ZIP.'
+        },
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 },
+      )
+    }
+  }
   // On phones the keyboard can cover the bottom of a fixed dialog.
   const viewport = window.visualViewport
   function fit() {
@@ -163,8 +233,9 @@ export function picker(choices, choose, metrics) {
     cancel()
     query.value = ''
   }
-  return (place, initial = '') => {
+  return (place, initial = '', tempC = null) => {
     current = place
+    currentTemp = tempC
     searched = false
     recent = recentPlaces()
     query.value = initial

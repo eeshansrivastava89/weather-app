@@ -257,3 +257,109 @@ const validPoint = (p) =>
   Number.isFinite(p.longitude) &&
   Math.abs(p.latitude) <= 90 &&
   Math.abs(p.longitude) <= 180
+
+// Precomputed starter climate profiles for the Explore atlas (monthly mean °C).
+export const atlasMeta = {
+  seattle: { hook: 'Mild Pacific rain', group: 'Coastal & Islands', months: [4, 5, 6, 8, 12, 15, 17, 17, 12, 11, 6, 3] },
+  rio: { hook: 'Southern summer coast', group: 'Coastal & Islands', months: [26, 26, 25, 24, 23, 21, 21, 22, 22, 23, 25, 27] },
+  honolulu: { hook: 'Steady island warmth', group: 'Coastal & Islands', months: [24, 23, 23, 24, 25, 26, 26, 27, 27, 26, 25, 24] },
+  mumbai: { hook: 'Monsoon deluge', group: 'Monsoons & Deserts', months: [23, 26, 30, 31, 32, 31, 27, 27, 27, 28, 26, 22] },
+  kochi: { hook: 'Tropical monsoon coast', group: 'Monsoons & Deserts', months: [27, 29, 29, 30, 29, 28, 27, 26, 27, 28, 27, 26] },
+  cairo: { hook: 'Saharan dry heat', group: 'Monsoons & Deserts', months: [14, 16, 16, 21, 25, 29, 30, 31, 28, 24, 19, 14] },
+  albuquerque: { hook: 'High-desert swings', group: 'Monsoons & Deserts', months: [3, 8, 14, 15, 20, 27, 29, 28, 23, 16, 10, 8] },
+  interlaken: { hook: 'Alpine snow retreat', group: 'Mountains & Four Seasons', months: [-8, -4, -3, 5, 7, 13, 15, 15, 11, 7, 1, -5] },
+  nyc: { hook: 'Four sharp seasons', group: 'Mountains & Four Seasons', months: [0, -1, 5, 10, 15, 21, 24, 24, 21, 16, 9, 2] },
+  bellevue: { hook: 'Lake & mountain edge', group: 'Mountains & Four Seasons', months: [4, 5, 6, 8, 12, 15, 17, 17, 12, 11, 6, 3] },
+}
+
+export const atlasGroups = ['Coastal & Islands', 'Monsoons & Deserts', 'Mountains & Four Seasons']
+
+export const wanderDeck = [
+  { key: 'rio', place: 'Rio de Janeiro, Brazil', latitude: -22.90642, longitude: -43.18223, mean: 24 },
+  { key: 'mumbai', place: 'Mumbai, Maharashtra, India', latitude: 19.07283, longitude: 72.88261, mean: 28 },
+  { key: 'interlaken', place: 'Interlaken, Switzerland', latitude: 46.68387, longitude: 7.86638, mean: 5 },
+  { key: 'cairo', place: 'Cairo, Egypt', latitude: 30.06263, longitude: 31.24967, mean: 22 },
+  { key: 'honolulu', place: 'Honolulu, Hawaii, USA', latitude: 21.30694, longitude: -157.85833, mean: 25 },
+  { key: 'albuquerque', place: 'Albuquerque, New Mexico, USA', latitude: 35.08449, longitude: -106.65114, mean: 16 },
+  { key: 'nyc', place: 'New York, New York, USA', latitude: 40.71427, longitude: -74.00597, mean: 12 },
+  { key: 'kochi', place: 'Kochi, Kerala, India', latitude: 9.93988, longitude: 76.26022, mean: 28 },
+  { key: 'seattle', place: 'Seattle, Washington, USA', latitude: 47.60621, longitude: -122.33207, mean: 10 },
+  { place: 'Reykjavik, Iceland', latitude: 64.13548, longitude: -21.89541, mean: 4 },
+  { place: 'Tromsø, Troms, Norway', latitude: 69.6489, longitude: 18.95508, mean: 3 },
+  { place: 'Tokyo, Japan', latitude: 35.6895, longitude: 139.69171, mean: 16 },
+  { place: 'Cusco, Peru', latitude: -13.52264, longitude: -71.96734, mean: 12 },
+  { place: 'Cape Town, Western Cape, South Africa', latitude: -33.92584, longitude: 18.42322, mean: 17 },
+  { place: 'Singapore, Singapore', latitude: 1.28967, longitude: 103.85007, mean: 28 },
+  { place: 'Sydney, New South Wales, Australia', latitude: -33.86785, longitude: 151.20732, mean: 18 },
+]
+
+const ringPalette = ['#3a627d', '#527d95', '#6297a6', '#809d91', '#ba995a', '#d58a44', '#cd612f', '#ac3921']
+export function ringMarkup(months) {
+  if (!Array.isArray(months) || !months.length) return ''
+  const spokes = months
+    .map((t, i) => {
+      const a = ((i + 0.5) / months.length) * Math.PI * 2
+      const col = ringPalette[Math.min(7, Math.max(0, Math.floor(t / 5) + 2))]
+      const r1 = 6.2
+      const r2 = 8.4 + Math.max(0, Math.min(4.6, (t + 15) / 11))
+      const x1 = (14 + Math.sin(a) * r1).toFixed(1)
+      const y1 = (14 - Math.cos(a) * r1).toFixed(1)
+      const x2 = (14 + Math.sin(a) * r2).toFixed(1)
+      const y2 = (14 - Math.cos(a) * r2).toFixed(1)
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`
+    })
+    .join('')
+  return `<svg class="climateRing" viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="none" stroke="currentColor" stroke-opacity=".16"/>${spokes}</svg>`
+}
+
+function sphericalKm(a, b) {
+  const rad = Math.PI / 180
+  const dLat = (b.latitude - a.latitude) * rad
+  const dLon = (b.longitude - a.longitude) * rad
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLon / 2) ** 2
+  return 12742 * Math.atan2(Math.sqrt(s), Math.sqrt(Math.max(0, 1 - s)))
+}
+
+export function contrastPlace(current, recent = [], tempC = null) {
+  const candidates = wanderDeck.filter((p) => !current || !samePlace(p, current))
+  if (!candidates.length) return null
+  const fresh = candidates.filter((p) => !recent.some((r) => samePlace(r, p)))
+  const pool = fresh.length ? fresh : candidates
+  if (!current) return pool[0]
+  return pool
+    .map((p) => {
+      const oppHemisphere = Math.sign(p.latitude) !== Math.sign(current.latitude) && Math.abs(p.latitude) > 10 ? 18 : 0
+      const tempGap = Number.isFinite(tempC) ? Math.abs(p.mean - tempC) : Math.abs(p.latitude - current.latitude) * 0.4
+      const dist = Math.min(14, sphericalKm(current, p) / 1000)
+      return { p, score: oppHemisphere + tempGap + dist }
+    })
+    .sort((a, b) => b.score - a.score)[0].p
+}
+
+export function surprisePlace(current, recent = [], random = Math.random()) {
+  const candidates = wanderDeck.filter((p) => !current || !samePlace(p, current))
+  if (!candidates.length) return null
+  const fresh = candidates.filter((p) => !recent.some((r) => samePlace(r, p)))
+  const pool = fresh.length ? fresh : candidates
+  return pool[Math.floor(Math.max(0, Math.min(0.999999, random)) * pool.length)]
+}
+
+export function nearestCity(latitude, longitude, index = [], choices = []) {
+  const point = { latitude, longitude }
+  if (!validPoint(point)) return null
+  const pool = index.length ? index : choices
+  let best = null,
+    bestKm = Infinity
+  for (const row of pool) {
+    if (!validPoint(row)) continue
+    const km = sphericalKm(point, row)
+    if (km < bestKm) {
+      bestKm = km
+      best = row
+    }
+  }
+  if (!best) return null
+  return { place: best.place, latitude: best.latitude, longitude: best.longitude, key: best.key }
+}

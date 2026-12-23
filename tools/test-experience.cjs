@@ -688,7 +688,7 @@ async function run(engine, output) {
     await capture('recent')
     await page.locator('#clearPlaces').tap()
     assert.equal(await page.evaluate(() => localStorage.getItem('weather.recent')), null)
-    assert.equal(await page.locator('#matches .section').first().textContent(), 'Explore')
+    assert.equal(await page.locator('#matches .section').first().textContent(), 'Coastal & Islands')
     await input.fill('Banglore')
     await options.filter({ hasText: 'Bengaluru' }).first().waitFor()
     await input.fill('Paris, TX')

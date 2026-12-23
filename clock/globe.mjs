@@ -210,7 +210,7 @@ function paintRoute(c, { project, fraction, local }) {
   return end
 }
 
-export function globe(canvas, earth, trip, dark) {
+export function globe(canvas, earth, trip, dark, trail = []) {
   const c = canvas.getContext('2d')
   const size = Math.min(1440, Math.ceil(canvas.clientWidth * Math.min(devicePixelRatio, 2.5)))
   canvas.width = canvas.height = size
@@ -237,6 +237,44 @@ export function globe(canvas, earth, trip, dark) {
   const halo = c.createRadialGradient(0, 0, 260, 0, 0, 302)
   halo.addColorStop(0, dark ? '#72e6ff66' : '#13476445')
   halo.addColorStop(1, '#7cbfce00')
+
+  function paintTrail(camera, scale) {
+    if (!trail.length) return
+    c.save()
+    c.lineCap = 'round'
+    c.lineJoin = 'round'
+    for (const leg of trail) {
+      const n = Math.max(16, Math.ceil(leg.angle * 36))
+      c.beginPath()
+      let pen = false
+      for (let i = 0; i <= n; i++) {
+        const p = leg.at(i / n)
+        const x = dot(camera.x, p) * scale
+        const y = dot(camera.y, p) * scale
+        const visible = dot(camera.z, p) >= -1e-9 && Math.hypot(x, y) <= radius + 1e-8
+        if (visible) {
+          if (pen) c.lineTo(x, y)
+          else c.moveTo(x, y)
+        }
+        pen = visible
+      }
+      c.strokeStyle = '#ffdfb064'
+      c.lineWidth = 1.8
+      c.stroke()
+      for (const t of [0, 1]) {
+        const p = leg.at(t)
+        const x = dot(camera.x, p) * scale
+        const y = dot(camera.y, p) * scale
+        if (dot(camera.z, p) >= -1e-9 && Math.hypot(x, y) <= radius + 1e-8) {
+          c.save()
+          c.translate(x, y)
+          disc(c, 3.6, '#ffdfb0cc', '#14344acc', 1.2)
+          c.restore()
+        }
+      }
+    }
+    c.restore()
+  }
 
   return (progress) => {
     const frame = flightFrame(trip, progress)
@@ -276,6 +314,7 @@ export function globe(canvas, earth, trip, dark) {
     disc(c, radius, texture)
     c.restore()
     disc(c, radius, null, dark ? '#b3dfed' : '#34556c', 1.2)
+    if (!local) paintTrail(camera, scale)
     const end = paintRoute(c, frame)
     c.restore()
     return { x: 50 + end.x / 6.2, y: 50 + end.y / 6.2 }

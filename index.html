@@ -65,6 +65,7 @@
         <span id="distance"></span>
         <div id="routeNames"><span id="departure"></span><strong id="arrivalCity"></strong></div>
         <span id="arrivalNote"></span>
+        <span id="trailNote"></span>
       </div>
       <div id="introActions">
         <button id="skipIntro" hidden>Skip demo →</button>
@@ -154,6 +155,10 @@
             </div>
             <dl id="facts"></dl>
             <div id="insight"></div>
+            <div id="wander" hidden>
+              <button id="hopContrast" type="button"></button>
+              <button id="hopSurprise" type="button">Surprise me</button>
+            </div>
             <nav id="chapters" aria-label="Year stories" hidden></nav>
             <button id="retry" class="solid" hidden>Try again</button>
           </div>
@@ -276,6 +281,11 @@
           role="combobox" aria-expanded="true" aria-controls="matches" aria-autocomplete="list"
           placeholder="City or US ZIP" enterkeyhint="search" autocomplete="off" spellcheck="false"/>
       </form>
+      <div id="atlasActions" role="group" aria-label="Quick destinations">
+        <button id="nearMe" type="button">Near me</button>
+        <button id="pickOpposite" type="button">Opposite weather</button>
+        <button id="pickSurprise" type="button">Surprise me</button>
+      </div>
       <div id="results">
         <button id="clearPlaces" hidden aria-label="Clear recent locations">Clear</button>
         <div id="matches" role="listbox" aria-label="Locations"></div>
