@@ -1,7 +1,8 @@
 import { coast, globe, route } from './globe.mjs'
 
 const ease = 'cubic-bezier(0.23,1,0.32,1)'
-const edgeMs = 420
+export const landscapeMs = 2150
+export const dialMs = 2450
 let map
 export function prepareGlobe() {
   map ??= fetch(new URL('./land.bin', import.meta.url))
@@ -14,62 +15,77 @@ export function prepareGlobe() {
   return map
 }
 
-// Trace the trip inside the loading dial. The caller waits
-// only until final approach and never waits for a missing globe asset.
-export function travel(plate, from, to, dark) {
+// The flight and the weather load run concurrently. Landing stops all
+// canvas work, but keeps the route mounted through the cover's exit.
+export function travel(plate, from, to, dark, reduced) {
   const trip = route(from, to)
-  if (trip.km < 0.1) return
+  if (trip.km < .1) return
   const layer = document.createElement('canvas')
   layer.className = 'globe'
-  layer.setAttribute('aria-hidden', 'true')
-  const start = performance.now()
-  let frame, finish, closed = false
-  const approach = new Promise((resolve) => {
-    finish = resolve
-  })
-  const timeout = setTimeout(stop, edgeMs)
+  plate.append(layer)
+  let frame, finish, paint, start
+  let earth = [], closed = false, progress = reduced.matches ? 1 : 0
+  const landed = new Promise(resolve => { finish = resolve })
+  const observer = new ResizeObserver(resize)
   function stop() {
-    clearTimeout(timeout)
-    if (closed) return
     closed = true
+    observer.disconnect()
     cancelAnimationFrame(frame)
     layer.remove()
+    delete plate.dataset.landed
     finish()
   }
-  prepareGlobe()
-    .then((earth) => {
-      if (!earth || closed || performance.now() - start > edgeMs) return stop()
-      clearTimeout(timeout)
-      plate.append(layer)
-      const paint = globe(layer, earth, trip, dark)
-      function step(time) {
-        if (closed) return
-        const progress = Math.max(0, (time - start) / trip.duration)
-        if (progress >= 1) return stop()
-        const remaining = trip.duration - (time - start)
-        if (remaining <= edgeMs) {
-          finish()
-          layer.style.opacity = remaining / edgeMs
-          layer.style.transform = 'scale(' + (1 + 0.12 * (1 - remaining / edgeMs)) + ')'
-        }
-        try {
-          paint(progress)
-        } catch {
-          return stop()
-        }
-        frame = requestAnimationFrame(step)
+  function render() {
+    if (!paint) return
+    try {
+      const end = paint(progress)
+      if (progress === 1) {
+        plate.style.setProperty('--pin-x', end.x + '%')
+        plate.style.setProperty('--pin-y', end.y + '%')
       }
-      layer.animate(
-        [
-          { opacity: 0, transform: 'scale(.92)' },
-          { opacity: 1, transform: 'scale(1)' },
-        ],
-        { duration: edgeMs, easing: ease },
-      )
-      step(performance.now())
-    })
-    .catch(stop)
-  return { approach, stop }
+    } catch {
+      stop()
+    }
+  }
+  function resize() {
+    if (closed) return
+    try {
+      paint = globe(layer, earth, trip, dark)
+      render()
+    } catch {
+      stop()
+    }
+  }
+  function settle() {
+    if (closed) return
+    cancelAnimationFrame(frame)
+    plate.dataset.landed = 'true'
+    progress = 1
+    render()
+    finish()
+  }
+  function step(time) {
+    if (closed) return
+    start ??= time
+    const elapsed = (time - start) / trip.duration
+    if (elapsed >= 1) return settle()
+    if (!reduced.matches) {
+      progress = elapsed
+      render()
+    }
+    if (!closed) frame = requestAnimationFrame(step)
+  }
+  observer.observe(plate)
+  // The sphere and route work without a coastline. Late outlines can
+  // still join a long wait without restarting the journey.
+  prepareGlobe().then(rings => {
+    if (!rings || closed) return
+    earth = rings
+    resize()
+  })
+  if (document.hidden) settle()
+  else if (!closed) frame = requestAnimationFrame(step)
+  return { landed, stop, settle, km: trip.km }
 }
 
 // Hold one composite, never a second weather engine. A dissolve keeps

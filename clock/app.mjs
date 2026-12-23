@@ -1,6 +1,6 @@
 import { firstVisit, welcome } from './welcome.mjs'
 import { picker } from './picker.mjs'
-import { travel, prepareGlobe, dissolve, remember, lastPlace } from './journey.mjs'
+import { travel, prepareGlobe, dissolve, landscapeMs, dialMs, remember, lastPlace } from './journey.mjs'
 import { measurement } from './metrics.mjs'
 import { airFor, airReading, airNote, completedAir } from './air.mjs'
 import { fresh as isFresh } from './weather.mjs'
@@ -15,7 +15,7 @@ import { landscape } from '../seasons/print.mjs'
 import { replay, hold } from './replay.mjs'
 import { symbol } from './stories.mjs'
 import { storyContext, storyText } from '../seasons/story.mjs'
-import { drawStory, palette, series } from '../seasons/vignette.mjs'
+import { moment, paintMoment } from '../seasons/moment.mjs'
 import { dial, geometry, hit, markerPosition, fmtDate } from './dial.mjs'
 const airEnabled = !!document.querySelector('meta[name="air-api"]')
 const choices = [...places, ...examples]
@@ -150,6 +150,7 @@ function followCard() {
   }
   welcomeView.hide()
   welcomeView.exit()
+  endOpening()
   play(false)
   stopFlight()
   if (!gallery.open) gallery.showModal()
@@ -224,7 +225,44 @@ function stopFlight() {
   flight = null
 }
 addEventListener('pagehide', stopFlight)
+// Only the visible clock advances this animation. The loader and the film
+// can be on screen for any length of time without consuming its first frame.
+let opening
+function beginOpening() {
+  if (data.pendingAir) showDay()
+  if (document.hidden || reduced.matches || gallery.open || data.days.length < 2) return
+  clearTimeout(thumbnailTimer)
+  thumbnail($('#thumbnail'), $('#land'), $('#air'))
+  opening = { terrain: 0, dial: 0, last: -Infinity }
+  $('#story').classList.add('opening')
+  paintDay()
+}
+function endOpening() {
+  if (!opening) return
+  opening = null
+  $('#story').classList.remove('opening', 'unfold')
+  showDay()
+}
+function openingFrame(t) {
+  if (opening.start == null) {
+    opening.start = t
+    $('#story').classList.add('unfold')
+  }
+  const age = t - opening.start
+  if (age >= dialMs) return endOpening()
+  if (t - opening.last < 32) return
+  opening.last = t
+  opening.dial = age / dialMs
+  if (opening.terrain < 1) {
+    opening.terrain = Math.min(1, age / landscapeMs)
+    scene.paint(opening.frame, dark, elapsed, opening.terrain)
+  } else scene.atmosphere(elapsed)
+  viz.draw({ geo, index, reveal: opening.dial })
+}
+for (const type of ['pointerdown', 'keydown', 'pagehide']) addEventListener(type, endOpening, true)
+
 async function load(place, refresh = false, source = 'initial') {
+  endOpening()
   const fromCard = !!requestedCard
   const started = performance.now()
   const demo = source === 'demo'
@@ -237,7 +275,7 @@ async function load(place, refresh = false, source = 'initial') {
   const { signal } = controller
   const intro = demo || (!data && !returning && source === 'initial' && firstVisit())
   const arrival = !fromCard && (!refresh || !data || locationKey(place) !== locationKey(data.place))
-    ? welcomeView.start(escapeName(place.place ?? place.zip), intro, signal, demo) : null
+    ? welcomeView.start(escapeName(place.place ?? place.zip), intro, signal) : null
   let fallback
   loading = true
   $('#story').setAttribute('aria-busy', 'true')
@@ -263,8 +301,10 @@ async function load(place, refresh = false, source = 'initial') {
     if (switching) {
       $('#showArt').disabled = true
       highlight = null
-      if (arrival && !reduced.matches && !document.hidden && data.days.length > 1)
-        flight = travel($('#travelFace'), data.place, place, dark)
+      if (arrival && !intro) {
+        flight = travel($('#travelFace'), data.place, place, dark, reduced)
+        if (flight) arrival.route(escapeName(data.place.place), escapeName(place.place), flight.km, metric)
+      }
     }
     const journey = flight
     const cached = yearCache.get(key)
@@ -284,7 +324,7 @@ async function load(place, refresh = false, source = 'initial') {
         finishCard()
         return
       }
-      if (!welcomeView.active && !playing && !highlight && !drag && !gallery.open && !reduced.matches && !document.hidden)
+      if (!opening && !welcomeView.active && !playing && !highlight && !drag && !gallery.open && !reduced.matches && !document.hidden)
         dissolve($('#scene'), 260)
       data.pendingAir = series
       if (!drag && !highlight && !welcomeView.active) showDay()
@@ -306,13 +346,12 @@ async function load(place, refresh = false, source = 'initial') {
       const grace = new Promise((resolve) => {
         timer = setTimeout(resolve, Math.max(0, 10000 - (performance.now() - started)))
       })
-      await Promise.all([arrival.invitation, journey?.approach, Promise.race([archive, grace])])
+      await Promise.all([arrival.invitation, journey?.landed, Promise.race([archive, grace])])
       clearTimeout(timer)
     }
     signal.throwIfAborted()
     const selected = !demo && data && !data.preview && index !== data.days.length - 1
       ? data.days[index].date : null
-    stopFlight()
     const checkingHistory = archivePending && result.days.some((d) => d.source === 'NASA POWER')
     present({ ...result, air, checkingHistory }, place, selected)
     presented = true
@@ -322,17 +361,11 @@ async function load(place, refresh = false, source = 'initial') {
       metrics?.action('place_resumed')
     metrics?.rendered(key, result.days.length, result.complete, false, year.place)
     await arrival?.reveal({
-      city: escapeName(place.place), stops: geo.stops, rows: geo.rows,
-      current: data.weather?.current, stale: data.stale, metric,
-      turn: setDay,
-      open(stop) {
-        highlight = stop
-        index = stop.index
-        showDay()
-      },
-      card: () => paintCard(frameAt(year, data.days[index].date, { story: !!highlight }), { dark, metric, wide }, geo),
+      city: escapeName(place.place), geo, year, metric, dark,
+      done: () => { if (!signal.aborted) beginOpening() },
     })
     signal.throwIfAborted()
+    stopFlight()
     finishCard()
   } catch (error) {
     if (signal.aborted) return
@@ -546,7 +579,7 @@ function present(fresh, place, selected) {
   $('#saveScene').disabled = !!data.pending
   $('#story').classList.add('ready')
   historyURL(place)
-  if (playing) startReplay(false)
+  if (playing) startReplay()
   showDay(false)
   resize()
 }
@@ -562,7 +595,7 @@ function refresh() {
     showDay(false)
   }
   if (loading || (!data && !retryPlace) || Date.now() < nextRefresh) return
-  if (playing || drag || welcomeView.active) {
+  if (playing || drag || opening || welcomeView.active) {
     scheduleRefresh(Date.now() + 1000)
     return
   }
@@ -626,7 +659,7 @@ function markStops() {
       pin.title = dayName(row.date) + ' · ' + words.headline + ' · ' + words.title
       pin.ariaLabel = 'Show comparison for ' + pin.title
       pin.onclick = () => {
-        if (highlight === stop) return dismissStory('marker')
+        if (highlight === stop && !playing) return dismissStory('marker')
         metrics?.story(locationKey(data.place), stop, 'marker')
         // Select before pausing so a late archive waits for this comparison.
         highlight = stop
@@ -653,16 +686,16 @@ function markStops() {
     }),
   )
 }
+$('#instrument').style.setProperty('--hold', hold + 'ms')
 const storyCanvas = $('#weekArt')
 const storyInk = storyCanvas.getContext('2d')
 storyInk.scale(2, 2)
-let storyStart, points
+let storyStart, storyModel
 function paintStory() {
-  const age = reduced.matches ? 0 : elapsed - storyStart
-  const reveal = reduced.matches ? 1 : 1 - (1 - Math.min(1, age / 0.68)) ** 3
-  drawStory(storyInk, highlight, age, reveal, points)
+  const seconds = reduced.matches ? 0 : (performance.now() - storyStart) / 1000
+  paintMoment(storyInk, storyModel, seconds, 'dial', !playing || reduced.matches)
 }
-function showComparison(words) {
+function showComparison(model) {
   const group = $('#stops')
   const active = group.children[geo.stops.indexOf(highlight)]
   const previous = group.querySelector('[aria-current]')
@@ -674,40 +707,28 @@ function showComparison(words) {
   $('#dismissStory').hidden = !highlight
   panel.hidden = !highlight
   panel.classList.toggle('timed', !!playing && !!highlight)
+  $('#explore').classList.toggle('telling', !!highlight)
+  $('#explore').classList.toggle('playing', !!playing)
+  if (storyModel?.event !== model?.event) storyStart = performance.now()
+  storyModel = model
   if (!highlight) return
-  panel.style.setProperty('--hold', hold + 'ms')
-  const { headline, measure, before, after, tag, periods } = words
-  if (previous !== active) {
-    panel.dataset.kind = highlight.kind
-    const [sky, , , ink] = palette(highlight)
-    panel.style.setProperty('--sky', sky)
-    panel.style.setProperty('--ink', ink)
-    storyStart = elapsed
-    points = series(highlight)
-  }
+  panel.dataset.kind = highlight.kind
+  storyCanvas.dataset.view = playing && !reduced.matches ? 'chart' : 'pair'
+  label($('#storyLabel'), model.label)
+  label($('#insight'), model.words.caption)
   paintStory()
-  label($('#evidenceType'), tag)
-  label($('#measure'), measure)
-  label($('#headline'), headline)
-  // The chord under the top of the dial is narrower than the title.
-  $('#measure').toggleAttribute('data-wide', measure.length > 23)
-  $('#headline').toggleAttribute('data-wide', headline.length > 14)
-  label($('#firstPeriod'), periods[0])
-  label($('#firstValue'), before)
-  label($('#lastPeriod'), periods[1])
-  label($('#lastValue'), after)
 }
 
 function showDay(paint = true) {
   // A late archive can add upcoming stops. Keep the day and any held comparison stable.
-  if (data.pendingAir && !highlight && !drag && !welcomeView.active) {
+  if (data.pendingAir && !opening && !highlight && !drag && !welcomeView.active) {
     data.checkingHistory = false
     data.air = data.pendingAir
     data.pendingAir = null
     if (playing) index = playing.hand
     rebuildYear()
     viz.setup(geo, metric, dark, data.preview)
-    if (playing) startReplay(false)
+    if (playing) startReplay()
   }
   const d = geo.rows[index],
     today = index === data.days.length - 1 && data.weather
@@ -776,31 +797,34 @@ function showDay(paint = true) {
           .join(' ')
       : '',
   )
-  const words = highlight && storyText(highlight, metric, storyContext(highlight, year))
-  const note = highlight
-    ? words.caption
-    : playing
-      ? ''
-      : data.preview
-        ? 'Archive · Live weather unavailable'
-        : data.days.length === 1
-          ? 'Today only · History unavailable'
-          : !data.full
-            ? data.days.length + ' days · Older history unavailable'
-            : (low && airReading(air, metric)) ||
-              distance ||
-              comparison ||
-              (current
-                ? 'Drag the rim to explore the past year.'
-                : index >= 29
-                  ? 'Precipitation over 30 days · ' + rain30
-                  : 'Daily precipitation · ' + amount)
+  const model =
+    highlight &&
+    (storyModel?.event === highlight && storyModel.metric === metric
+      ? storyModel
+      : moment(highlight, metric, storyContext(highlight, year)))
+  const note = playing
+    ? ''
+    : data.preview
+      ? 'Archive · Live weather unavailable'
+      : data.days.length === 1
+        ? 'Today only · History unavailable'
+        : !data.full
+          ? data.days.length + ' days · Older history unavailable'
+          : (low && airReading(air, metric)) ||
+            distance ||
+            comparison ||
+            (current
+              ? 'Drag the rim to explore the past year.'
+              : index >= 29
+                ? 'Precipitation over 30 days · ' + rain30
+                : 'Daily precipitation · ' + amount)
   $('#insight').classList.toggle(
     'important',
     !!playing || !!highlight || airEnabled || km != null || data.rise >= 500 || !data.full,
   )
-  showComparison(words)
-  label($('#insight'), current && data.stale && retryPlace ? 'Update delayed · Retrying automatically' : note)
+  if (!highlight)
+    label($('#insight'), current && data.stale && retryPlace ? 'Update delayed · Retrying automatically' : note)
+  showComparison(model)
   label($('#hubDay'), dayName(d.date))
   label($('#hubYear'), d.date.slice(0, 4))
   $('#plot').setAttribute('aria-valuenow', index + 1)
@@ -808,13 +832,17 @@ function showDay(paint = true) {
     'aria-valuetext',
     relative + ', ' + fullDate(d.date) + ', ' + temp(d.low) + ' to ' + temp(d.high),
   )
-  if (!paint) return
-  scene.paint(frameAt(year, d.date), dark, reduced.matches ? 0 : elapsed)
-  if (!drag && !playing) updateThumbnail()
+  if (paint) paintDay()
+}
+function paintDay() {
+  const state = frameAt(year, data.days[index].date)
+  if (opening) opening.frame = state
+  scene.paint(state, dark, reduced.matches ? 0 : elapsed, opening?.terrain ?? 1)
+  if (!opening && !drag && !playing) updateThumbnail()
   viz.draw({
     geo,
     index,
-    reveal: 1,
+    reveal: opening?.dial ?? 1,
     comparing: highlight && highlight.values.length / 2,
     replayFrom: playing?.from,
   })
@@ -845,12 +873,11 @@ function playbackButton() {
   label(b.querySelector('span'), name)
   b.querySelector('path').setAttribute('d', playing ? 'M1 0H5V14H1ZM8 0H12V14H8Z' : 'M1 0L13 7L1 14Z')
 }
-function startReplay(rewind) {
-  if (rewind) index = 0
+function startReplay() {
   highlight = null
   const now = performance.now()
   playing = {
-    timeline: replay(year.days.length, geo.stops, index, rewind),
+    timeline: replay(year.days.length, geo.stops, index),
     start: now,
     from: index,
     lastPaint: now,
@@ -862,9 +889,11 @@ function play(active) {
   if (active) {
     if (!data || data.days.length < 2) return
     metrics?.cancel()
-    const rewind = index === data.days.length - 1
-    if (rewind && !reduced.matches) dissolve($('#scene'), 300)
-    startReplay(rewind)
+    if (index === data.days.length - 1) {
+      if (!reduced.matches) dissolve($('#scene'), 240)
+      index = 0
+    }
+    startReplay()
   } else {
     index = playing.hand
     playing = null
@@ -981,28 +1010,33 @@ plot.onlostpointercapture = () => {
   else updateThumbnail()
 }
 function animate(t) {
-  if (data && !document.hidden && !gallery.open && $('#arrival').hidden) {
+  if (data && !document.hidden && !gallery.open && $('#arrival').hidden && !welcomeView.active) {
     const repaintAir = !reduced.matches && t - lastTime > 33
     if (repaintAir) {
       if (lastTime) elapsed += Math.min(0.08, (t - lastTime) / 1000)
       lastTime = t
     }
-    const previous = index
-    if (pendingMove) {
-      scrub(pendingMove)
-      pendingMove = null
-    }
-    if (playing) replayFrame(t)
-    if (highlight && repaintAir) paintStory()
-    // A date change already repaints both layers with the new elapsed time.
-    if (repaintAir && index === previous) scene.atmosphere(elapsed)
+    if (opening) openingFrame(t)
+    else animateClock(t, repaintAir)
   }
   requestAnimationFrame(animate)
+}
+function animateClock(t, repaintAir) {
+  const previous = index
+  if (pendingMove) {
+    scrub(pendingMove)
+    pendingMove = null
+  }
+  if (playing) replayFrame(t)
+  if (highlight && repaintAir) paintStory()
+  // A date change already repaints both layers with the new elapsed time.
+  if (repaintAir && index === previous) scene.atmosphere(elapsed)
 }
 document.onvisibilitychange = () => {
   if (!document.hidden && data) localTime()
   if (document.hidden) {
-    stopFlight()
+    endOpening()
+    flight?.settle()
     metrics?.cancel()
   }
   if (document.hidden && playing) play(false)
@@ -1022,9 +1056,14 @@ $('#theme').onclick = () => {
 
 function resize() {
   if (!data) return
-  const space = $('#explore').offsetHeight + $('.plate').offsetWidth + 8
+  const plateWidth = $('.plate').offsetWidth
+  const space = $('#explore').offsetHeight + plateWidth + 8
+  // A short phone can use the space vacated by the daily readings. Leave
+  // room for the outer markers and keep the bottom edge above the controls.
+  const extra = Math.max(0, Math.min(68, document.documentElement.clientWidth - 76 - plateWidth))
+  $('.plate').style.setProperty('--story-scale', 1 + extra / Math.max(1, plateWidth))
   const gap = Math.max(
-    innerHeight <= 780 ? 88 : 104,
+    innerHeight <= 610 ? 50 : innerHeight <= 780 ? 88 : 104,
     document.documentElement.clientHeight - $('header').offsetHeight - space - 132,
   )
   $('figcaption').style.setProperty('--gap', gap + 'px')
@@ -1055,7 +1094,8 @@ addEventListener('resize', () => {
   frame = requestAnimationFrame(resize)
 })
 reduced.addEventListener('change', () => {
-  stopFlight()
+  endOpening()
+  flight?.settle()
   play(false)
   resize()
 })

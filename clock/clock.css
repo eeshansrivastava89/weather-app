@@ -198,7 +198,7 @@ main {
   column-gap: 3%;
   align-items: start;
 }
-section {
+:where(#story) > section {
   min-height: max(700px, var(--view));
   display: flex;
   justify-content: center;
@@ -623,7 +623,7 @@ dialog h2 {
   border-radius: 50%;
 }
 #dismissStory svg {
-  width: clamp(22px, 7.6cqw, 34px);
+  width: clamp(18px, 7.6cqw, 34px);
   border-radius: 50%;
   background: #ffffff1f;
   stroke: #fff2d8;
@@ -907,7 +907,8 @@ dialog h2 {
     padding-bottom: 0;
   }
   .plate {
-    width: min(100%, var(--view) - 76px);
+    /* Reserve the rim clearance, 56px transport and bottom breathing room. */
+    width: min(100%, var(--view) - 119px);
   }
   #explore {
     min-height: var(--view);
@@ -1162,7 +1163,8 @@ dialog h2 {
     padding-top: 7px;
   }
   #insight {
-    display: none;
+    font-size: 11px;
+    line-height: 18px;
   }
   .plate {
     width: min(81vw, 36svh, max(185px, 100svh - 435px));
@@ -1457,7 +1459,7 @@ html:has(#gallery[open]) { overflow: hidden; }
   }
 }
 
-/* The transit globe shares the dial's touch target and circular case. */
+/* Both overlays leave interaction to their hosts. */
 .globe,
 .afterimage {
   position:absolute;
@@ -1465,9 +1467,6 @@ html:has(#gallery[open]) { overflow: hidden; }
   width:100%;
   height:100%;
   pointer-events:none;
-}
-.globe {
-  border-radius:50%;
 }
 #insight:empty::before {
   content: "\00a0";
@@ -1482,16 +1481,18 @@ html:has(#gallery[open]) { overflow: hidden; }
   text-align: center;
   white-space: nowrap;
   border-radius: 50%;
-  background: linear-gradient(var(--sky) 35%, var(--ink) 66%);
+  background: #122034;
   color: #fff2d8;
-  --sky: #142639;
-  --ink: #10202f;
-  --blue: #92d6e5;
   --accent: #ffa27c;
   line-height: 1.1;
 }
-#comparison .timer {
-  z-index: 1;
+@media (max-width: 760px) {
+  #comparison { inset: 6%; }
+  #dismissStory { top: 87.5%; }
+}
+/* Trace the case outside the month labels, below the marker buttons. */
+.plate > .timer {
+  pointer-events: none;
   display: none;
   position: absolute;
   inset: 0;
@@ -1499,67 +1500,35 @@ html:has(#gallery[open]) { overflow: hidden; }
   height: 100%;
   fill: none;
   stroke: var(--accent);
-  stroke-width: 1;
+  stroke-width: 3.5;
+  stroke-opacity: .5;
+  stroke-linecap: round;
   stroke-dasharray: 100;
   transform: rotate(-90deg);
 }
-#evidenceType {
+#weekArt { display: block; width: 100%; height: 100%; }
+#storyLabel {
   position: absolute;
-  top: 6.8%;
-  width: 100%;
-  font-size: clamp(9.5px, 3.6cqw, 19px);
-  color: #ded6c5;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
-#measure, #headline, .periods, #weekArt {
-  position: absolute;
-  width: 100%;
-}
-#measure {
-  top: 14.4%;
-  font-size: max(9.5px, 4.35cqw);
-  font-weight: 500;
-  letter-spacing: -0.03em;
-}
-#measure[data-wide] { font-size: max(8px, 3.85cqw); }
-#headline {
-  display: block;
-  top: 21.6%;
-  font-size: 8.6cqw;
-  font-weight: 550;
-  letter-spacing: -0.058em;
-}
-#headline[data-wide] {
-  top: 22.4%;
-  font-size: 7.3cqw;
-}
-#weekArt {
-  top: 33%;
-  height: 35%;
-  left: 0;
-  z-index: -1;
-}
-.periods {
-  top: 69%;
-  display: flex;
-  justify-content: center;
-  gap: 1cqw;
-  color: var(--blue);
-  font-size: clamp(9.5px, 3.9cqw, 23px);
-  letter-spacing: -0.035em;
-}
-.periods div {
-  width: max(30cqw, 60px);
-}
-.periods div + div { color: var(--accent); }
-.periods b {
-  display: block;
-  margin-top: 1.5cqw;
-  font-size: max(12px, 5.7cqw);
-  font-weight: 550;
-  letter-spacing: -0.05em;
+/* Preserve the height of the daily readings and the dial's touch targets. */
+#explore:is(.telling,.playing) #localTime { display: none; }
+#explore.telling #insight { white-space: nowrap; overflow: hidden; }
+#explore.telling :is(#when, .reading, #facts, #insight),
+#explore.playing :is(#facts, #condition small) { visibility: hidden; }
+/* The dial borrows the empty space above it on short phones. */
+@media (max-width: 599px) and (max-height: 780px) and (orientation: portrait) {
+  .plate { transform-origin: center bottom; }
+  #explore.telling + #instrument .plate {
+    transform: scale(var(--story-scale, 1));
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  #comparison.timed .timer {
+  .plate { transition: transform .38s var(--out); }
+  #comparison.timed + .timer {
     display: block;
     animation: compare-time var(--hold) linear forwards;
   }
@@ -1570,21 +1539,8 @@ html:has(#gallery[open]) { overflow: hidden; }
   #comparison {
     animation: open-face 280ms var(--out);
   }
-  #headline {
-    animation: rise-value 360ms var(--out);
-  }
-  .periods div {
-    animation: pair-weeks 320ms 80ms var(--out) backwards;
-  }
-  .periods div + div { --offset: 5cqw; }
   @keyframes open-face {
     from { opacity: 0; transform: scale(.76); }
-  }
-  @keyframes rise-value {
-    from { opacity: 0; transform: translateY(4cqw) scale(.83); }
-  }
-  @keyframes pair-weeks {
-    from { opacity: 0; transform: translateX(var(--offset, -5cqw)); }
   }
 }
 /* Clearance for the outside markers on the north and south ticks. */
@@ -1596,6 +1552,14 @@ html:has(#gallery[open]) { overflow: hidden; }
 @media (min-width: 761px), (min-width: 600px) and (max-height: 480px) {
   #story #instrument { padding-top: max(25px, 2.5vh); }
   #story figcaption { margin-top: 28px; }
+}
+
+/* Keep the dial controls reachable throughout the reveal. */
+@media (prefers-reduced-motion: no-preference) {
+  #story.opening :is(#hub, #stops) { opacity: 0; visibility: hidden; }
+  #story.unfold :is(#hub, #stops) { animation: dial-detail .46s var(--out) .88s forwards; }
+  #story.unfold #stops { animation-delay: 1.15s; }
+  @keyframes dial-detail { to { opacity: 1; visibility: visible; } }
 }
 
 /* One little enamel clock while the city's layers come together. */
@@ -1620,7 +1584,6 @@ html:has(#arrival:not([hidden])) { overflow: hidden; }
   color: var(--soft);
 }
 #arrivalFace svg { width: 100%; display: block; }
-#travelFace { position: absolute; inset: 9.7%; }
 #invitation, #progress {
   display: grid;
   place-content: center;
@@ -1651,80 +1614,9 @@ html:has(#arrival:not([hidden])) { overflow: hidden; }
   text-decoration-color: var(--rule);
 }
 #demo { min-height: 44px; font-size: 15px; font-weight: 500; }
-#demo:hover, #exitGuide:hover, #skipIntro:hover, #changeCity:hover { color: var(--accent); }
-#guide:not([hidden]) + #transport { display: none; }
-#guide {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  text-align: left;
-  gap: 8px;
-  padding: 7px 4px 7px 18px;
-  margin: auto;
-  width: min(410px, 96vw);
-  border-radius: 34px;
-  border: 1px solid var(--rule);
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 4px 22px #291d1620;
-  font-size: 15px;
-  line-height: 1.2;
-}
-#guide div { flex: 1; }
-#step { display:block; font: 11px/1.5 var(--mono); color: var(--accent); }
+#demo:hover, #exitFilm:hover, #skipIntro:hover, #changeCity:hover { color: var(--accent); }
 #introActions { display: flex; align-items: center; gap: 4px; }
-#introActions:not(.tour) #voice { display: none; }
-#voice {
-  display: grid;
-  place-items: center;
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--alt);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--rule);
-}
-#voice svg { width: 21px; height: 21px; }
-#voice[aria-pressed="true"] { background: var(--accent); color: var(--paper); }
-#voice[aria-pressed="true"] .quiet, #voice[aria-pressed="false"] .waves { display: none; }
-#guide:has(#voice:not([hidden])) { padding-left: 7px; }
-#guide #step { color: var(--accent); font-size: 11px; letter-spacing: .02em; }
-#demoPrint {
-  position: absolute;
-  inset: -3%;
-  display: grid;
-  place-items: center;
-  z-index: 5;
-  pointer-events: auto;
-}
-#demoPrint canvas {
-  width: 82%;
-  transform: rotate(-4deg);
-  box-shadow: 0 16px 42px #150d0745, 0 2px 5px #150d0726;
-}
-#demoPrint canvas.wide { width: 100%; transform: rotate(-3deg); }
-.plate:has(#demoPrint:not([hidden])) > :not(#demoPrint) { visibility: hidden; }
-@media (prefers-reduced-motion: no-preference) {
-  #voice.speaking .waves { animation: talking .6s ease-in-out infinite alternate; }
-  @keyframes talking { to { opacity: .4; } }
-  #demoPrint canvas { animation: proof-in .7s var(--out) both; }
-  @keyframes proof-in { from { opacity: 0; transform: translateY(8%) rotate(6deg) scale(.89); } }
-}
-#exitGuide { font-size: 24px; width: 42px; height: 44px; }
-#stops .demo-pin svg { outline: 3px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 760px) {
-  #guide {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(94vw, 390px);
-    gap: 2px;
-    font-size: 14px;
-    bottom: 3px;
-  }
-  #guide { gap: 7px; }
   #demo { font-size: 13px; min-width: 44px; }
   #showArt { margin-left: 0; }
 }
@@ -1734,7 +1626,6 @@ html:has(#arrival:not([hidden])) { overflow: hidden; }
 }
 @media (max-width: 340px) {
   .brand {font-size: 15px}
-  #guide {font-size: 13px; padding-left: 13px;}
 }
 @media (prefers-reduced-motion: no-preference) {
   .orbit { transform-origin: center; animation: clock-orbit 5s linear infinite; }
@@ -1743,23 +1634,241 @@ html:has(#arrival:not([hidden])) { overflow: hidden; }
   #invitation span + span { animation-delay: .56s; }
   #invitation em { animation-delay: 1.13s; }
   #arrivalNote { animation: invitation .6s var(--out) .22s backwards; }
-  #stops .demo-pin svg { animation: pin-pulse 1.4s ease-in-out infinite alternate; }
 }
 @keyframes clock-orbit { to { transform: rotate(360deg); } }
 @keyframes daybreak { from {transform:translateY(36px)} to {transform:translateY(-26px)} }
 @keyframes invitation { from {opacity:0; transform:translateY(15px)} }
-@keyframes pin-pulse { to {outline-offset: 9px;outline-color: transparent} }
-@media (min-width: 600px) and (max-height: 480px) {
-  #guide {
-    position: fixed;
-    bottom: 12px;
-    left: 3vw;
-    transform: none;
-    width: min(43vw, 410px);
-    font-size: 13px;
+
+#travelFace { position: absolute; inset: 0; }
+#distance, #departure { display: none; }
+#arrival.traveling {
+  padding: 0;
+  grid-template-columns: 100%;
+  gap: clamp(12px, 3svh, 32px);
+}
+.traveling #arrivalFace { width: min(99vw, 62svh, 680px); }
+.traveling #arrivalFace svg { display: none; }
+.traveling #progress {
+  min-height: 0;
+  width: 100%;
+  padding: 0 4vw;
+  font-size: min(8vw, 5.8svh, 56px);
+}
+.traveling.long #progress { font-size: min(6vw, 4.8svh, 42px); }
+.traveling #routeNames {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .36em;
+  text-wrap: balance;
+}
+.traveling #departure {
+  display: flex;
+  align-items: center;
+  overflow-wrap: anywhere;
+  gap: .36em;
+  color: var(--soft);
+}
+#departure::after {
+  content: '→';
+  color: var(--accent);
+  font-weight: 400;
+}
+.traveling #distance {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1em;
+  margin-bottom: 1em;
+  font: 500 clamp(12px, 1.75svh, 16px)/1 var(--mono);
+  letter-spacing: .07em;
+  color: var(--soft);
+}
+#distance::before, #distance::after {
+  content: '';
+  width: 2.4em;
+  height: 1px;
+  background: var(--rule);
+}
+@media (min-aspect-ratio: 3/2) and (max-height: 540px) {
+  #arrival.traveling {
+    grid-template-columns: 48% 52%;
     gap: 0;
-    padding: 4px 2px 4px 12px;
+    align-content: center;
   }
-  #guide { gap: 6px; }
-  #story:has(#guide:not([hidden])) #insight { visibility: hidden; }
+  .traveling #arrivalFace { width: min(48vw, 96svh); grid-row: 1/3; }
+  .traveling #progress { align-self: end; padding: 0 2vw; font-size: min(4vw, 8svh); }
+  .traveling #introActions { align-self: start; margin-top: 3svh; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .traveling #arrivalFace { animation: lift .38s var(--out) both; }
+  .traveling #routeNames { animation: invitation .6s var(--out) backwards; }
+  .traveling #progress strong { animation: none; }
+  #travelFace[data-landed]::after {
+    content: '';
+    position: absolute;
+    top: var(--pin-y);
+    left: var(--pin-x);
+    width: 5%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    border: 2px solid #ff8753;
+    animation: beacon 2s ease-out infinite;
+  }
+  @keyframes lift { from { opacity: 0; transform: scale(.86); } }
+  @keyframes beacon {
+    from { transform: translate(-50%, -50%) scale(.8); }
+    to { transform: translate(-50%, -50%) scale(2.6); opacity: 0; }
+  }
+}
+
+/* A single camera moves from the illustrated sun into the city's sky. */
+html:has(#film:not([hidden])) { overflow: hidden; }
+#film {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  overflow: hidden;
+  background: var(--paper);
+  text-align: center;
+  --size: min(88vw, 44svh);
+  --center: 53%;
+}
+#panorama, #panorama canvas, #panorama::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#panorama::after {
+  content: "";
+  background: linear-gradient(var(--paper) 6%, color-mix(in srgb,var(--paper) 92%,transparent) 24%, transparent 73%);
+}
+#panorama canvas + canvas { opacity: 0; }
+#film:is([data-shot=story],[data-shot=print],[data-shot=question]) #panorama canvas + canvas { opacity: 1; }
+#filmTitle {
+  position: absolute;
+  left: 0;
+  top: 15%;
+  width: 100%;
+  transform: translateY(-50%);
+  font-size: min(10.7vw,5.6svh);
+  line-height: 1.04;
+  letter-spacing: -.056em;
+  text-wrap: balance;
+}
+#filmTitle > * { display: block; }
+#filmTitle small {
+  font: 500 clamp(11px,1.65svh,16px)/1.2 var(--mono);
+  text-transform: uppercase;
+  color: var(--soft);
+  letter-spacing: .1em;
+  margin-bottom: 1.6svh;
+}
+#filmTitle em {
+  color: var(--accent);
+  font: italic 1.14em/1.1 Georgia,serif;
+  letter-spacing: -.05em;
+}
+#film[data-shot=city] #filmTitle em { font-size: 1.55em; }
+#filmTitle .description { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+#film[data-shot=question] #filmTitle { top: 34%; font-size: min(14vw,9svh); }
+#film[data-shot=question] #panorama::after { background: linear-gradient(var(--paper) 39%, transparent 76%); }
+#film[data-shot=question] #exitFilm { background: var(--ink); color: var(--paper); }
+#exitFilm {
+  position: absolute;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 20px;
+  height: 44px;
+  font-size: 14px;
+  border-radius: 30px;
+  background: var(--paper);
+  box-shadow: 0 3px 12px #211d172b;
+}
+#filmStage {
+  position: absolute;
+  left: 50%;
+  top: var(--center);
+  width: var(--size);
+  aspect-ratio: 1;
+  transform: translate(-50%,-50%);
+}
+#watch, #proof, #face, #proof canvas { position: absolute; inset: 0; width: 100%; }
+#watch { filter: drop-shadow(0 8px 16px #301b102e); }
+#proof {
+  top: -12.5%;
+  bottom: -12.5%;
+  opacity: 0;
+  transform: translateY(24%) scale(.84) rotate(8deg);
+  box-shadow: 0 18px 48px #24171038, 0 3px 5px #24171022;
+}
+#lens {
+  position: absolute;
+  inset: 15%;
+  width: 70%;
+  height: 70%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--paper), inset 0 2px 10px #150d0855;
+  overflow: hidden;
+  container-type: inline-size;
+  color: #fff4d9;
+  opacity: 0;
+  transform: scale(.5);
+}
+/* Keep the spoken equivalent in the live region. The visible sentence
+   belongs to the dial, in the same position as in the clock. */
+#film[data-shot=story] #filmTitle {
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#film[data-shot=story] #lens {
+  opacity: 1;
+  transform: scale(1.24);
+}
+#film[data-shot=story] #filmStage {
+  top: 46%;
+  left: 50%;
+  width: min(94vw, 74svh);
+}
+#film:is([data-shot=print],[data-shot=question]) #filmStage { transform: translate(-50%,-50%) rotate(-4deg); }
+#film:is([data-shot=print],[data-shot=question]) #proof { opacity: 1; transform: none; }
+/* Portrait is 900 × 1125. The stamp center is (743,142) and the dial spans 164. */
+#film:is([data-shot=print],[data-shot=question]) #watch { transform: translate(32.556%,-46.722%) scale(.18222); filter: none; }
+#film[data-shot=question] #filmStage { opacity: 0; transform: translate(-50%,45%) rotate(9deg); }
+@media (max-aspect-ratio: 1/1) {
+  #film[data-shot=print] #filmTitle { top: 13%; font-size: min(10vw, 5svh); }
+}
+@media (min-aspect-ratio: 1/1) {
+  #film { --size: min(41vw, 61svh); --center: 44%; }
+  #filmTitle, #film[data-shot=question] #filmTitle {
+    left: 5%; width: 44%; top: 40%; font-size: min(5vw, 9svh);
+  }
+  #filmStage { left: 72%; }
+  #exitFilm { left: 27%; }
+  #film[data-shot=question] #exitFilm { left: 50%; }
+  #film[data-shot=question] #filmTitle { width: 90%; font-size: min(7vw, 11svh); top: 31%; }
+  #panorama::after { background: linear-gradient(var(--paper) 12%,color-mix(in srgb,var(--paper) 86%,transparent) 50%,transparent 79%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #film { animation: aperture 850ms var(--out) both; }
+  body:has(#film:not([hidden])) > :is(header,main,footer) { animation: hold-clock .85s step-end; }
+  @keyframes hold-clock { from { visibility: hidden; } }
+  #panorama canvas { animation: approach var(--film-duration) ease-out both; transition: opacity 2.1s ease; }
+  #filmStage { transition: transform .85s var(--out), opacity .48s ease, width .6s var(--out), left .6s var(--out), top .6s var(--out); }
+  #film[data-shot=question] { animation: depart .65s ease-in calc(var(--closing-duration) - .65s) both; }
+  @keyframes depart { from { opacity: 1; } to { opacity: 0; } }
+  #lens { transition: opacity .38s, transform .6s var(--out), background-color .65s; }
+  #film[data-shot=print] #lens { transition-duration: .2s; }
+  #film[data-shot=print] #watch {
+    transition: transform 1.45s cubic-bezier(.65,0,.16,1);
+  }
+  #film[data-shot=print] #proof {
+    transition: transform 1.25s var(--out), opacity .58s .25s;
+  }
+  @keyframes aperture { from { clip-path: circle(min(24vw,13svh) at 50% var(--iris)); } to { clip-path: circle(150% at 50% var(--iris)); } }
+  @keyframes approach { from { transform: scale(1.11); } to { transform: scale(1); } }
 }

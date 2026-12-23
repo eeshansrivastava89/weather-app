@@ -4,7 +4,7 @@ import { symbol } from './stories.mjs'
 import { series } from '../seasons/vignette.mjs'
 import { comparison, detail, storyText } from '../seasons/story.mjs'
 import { discover } from '../seasons/events.mjs'
-import { replay } from './replay.mjs'
+import { replay, hold } from './replay.mjs'
 
 // Deterministic fixtures for threshold and time-boundary checks only.
 function sample(n = 365) {
@@ -36,6 +36,7 @@ test('replay finds separated changes and pairs two actual fortnights, with units
   assert.equal(comparison(stops[0], false).delta, '−1.00')
   assert.deepEqual(comparison(stops[1], true), {
     title: 'Average temperature',
+    unit: '°C',
     before: '3.0',
     after: '17.0',
     delta: '+14.0°C',
@@ -91,11 +92,13 @@ test('a stable source can highlight visibility, seasonal greenery or daylight ev
   assert.ok(light.before > light.after)
 })
 
-test('replay moves forward, holds real change dates and finishes in 12–18 seconds', () => {
+test('replay moves forward, holds real change dates and shows exactly two periods at each stop', () => {
+  assert.equal(hold, 7000)
   for (const rows of [sample(), sample().map(() => sample(1)[0])]) {
-    const track = replay(rows.length, discover(rows), 0, true)
-    assert.ok(track.duration >= 12000 && track.duration <= 18000)
-    assert.equal(track.at(550).position, 0)
+    const track = replay(rows.length, discover(rows), 0)
+    assert.ok(track.duration >= 12000 && track.duration <= 41000)
+    assert.equal(track.at(0).position, 0)
+    assert.ok(track.at(32).position > .9)
     for (const reduced of [true, false]) {
       let previous = 0
       const holds = new Map()
@@ -110,9 +113,23 @@ test('replay moves forward, holds real change dates and finishes in 12–18 seco
         previous = position
       }
       assert.equal(holds.size, track.stops.length)
-      for (const ms of holds.values()) assert.equal(ms, 2500)
+      for (const ms of holds.values()) assert.equal(ms, hold)
     }
     assert.deepEqual(track.at(track.duration), { position: 364, done: true })
+  }
+})
+
+test('Play and Continue move on the first frame without shortening the story', () => {
+  const marker = { index: 130 }
+  for (const start of [0, 50]) {
+    const track = replay(365, [marker], start)
+    assert.ok(track.at(16).position > start)
+    assert.ok(track.at(100).position > start + 3)
+    assert.equal(track.at(100, true).position, start)
+    const arrival = (marker.index - start) * 30
+    assert.equal(track.at(arrival).stop, marker)
+    assert.equal(track.at(arrival + hold - 1).stop, marker)
+    assert.equal(track.at(arrival + hold).stop, undefined)
   }
 })
 
@@ -123,7 +140,7 @@ test('continuing on a partial arc skips completed stops and never wraps', () => 
     [2, 0],
     [365, 363],
   ]) {
-    const track = replay(length, discover(sample(length)), start, false)
+    const track = replay(length, discover(sample(length)), start)
     assert.equal(track.at(-1).position, start)
     assert.ok(track.stops.every((s) => s.index > start))
     assert.deepEqual(track.at(track.duration + 1), { position: length - 1, done: true })
@@ -143,7 +160,7 @@ test('the story traces the selected 28 days and its caption uses the same values
   assert.equal(detail(snow, day, true), 'The snow model reached 0.00 on day 15.')
   assert.equal(detail(temp, day, false), 'day 15 averaged 62.6°F.')
   assert.equal(detail(rain, day, true), 'Wet days rose from 0 to 14 (≥1 mm).')
-  assert.equal(replay(rows.length, [snow, temp, rain], snow.index, false).stops[0], temp)
+  assert.equal(replay(rows.length, [snow, temp, rain], snow.index).stops[0], temp)
 })
 
 test('four distinct comparisons still fit the replay budget and produce readable marks', () => {
@@ -153,8 +170,8 @@ test('four distinct comparisons still fit the replay budget and produce readable
   })
   const events = discover(rows)
   assert.equal(events.length, 4)
-  const track = replay(rows.length, events, 0, true)
-  assert.ok(track.duration <= 18000)
+  const track = replay(rows.length, events, 0)
+  assert.ok(track.duration <= 41000)
   for (const event of events) {
     assert.doesNotMatch(
       symbol(event.kind) + detail(event, (i) => event.dates[i], true),

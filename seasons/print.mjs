@@ -1,22 +1,8 @@
-import { studio, colors, random, mix, emerge } from './studio.mjs'
+import { studio, colors, random, mix, emerge, grain } from './studio.mjs'
 
 import { atlas, glints, ridgeLimit } from './atlas.mjs'
 import { identity } from './identity.mjs'
 import { horizon } from './projection.mjs'
-
-function grain(doc) {
-  const paper = doc.createElement('canvas')
-  paper.width = paper.height = 172
-  const ctx = paper.getContext('2d'),
-    im = ctx.createImageData(172, 172)
-  const r = random(13)
-  for (let i = 0; i < im.data.length; i += 4) {
-    im.data[i] = im.data[i + 1] = im.data[i + 2] = r() < 0.5 ? 255 : 0
-    im.data[i + 3] = r() * 12
-  }
-  ctx.putImageData(im, 0, 0)
-  return ctx.createPattern(paper, 'repeat')
-}
 
 // Keep the whole disc in open sky at every elevation. The sun and moon
 // share a lane. Camera-relative azimuth still drives the painted shadows.

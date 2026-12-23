@@ -1,48 +1,12 @@
 import { landscape } from './print.mjs'
-import { drawStory, palette, series } from './vignette.mjs'
-import { storyText } from './story.mjs'
+import { moment, paintMoment } from './moment.mjs'
 
-// A wide plate fits the print. Narrow frames stack the title, art and dates.
-// Keep chart pixels independent of font metrics and terrain resolution.
 function plate(event, metric, context) {
-  const words = storyText(event, metric, context)
-  const { headline, measure, periods, before, after, caption, tag } = words
-  const points = series(event)
-  const [top, , , ink] = palette(event)
-  const label = [headline, tag, measure, periods[0], before, periods[1], after, caption.replace(/\.$/, '')].join('. ')
-  function paint(c, seconds, compact) {
-    c.save()
-    const width = compact ? 400 : 816
-    c.fillStyle = ink
-    c.fillRect(0, 0, width, compact ? 282 : 184)
-    c.fillStyle = top
-    c.fillRect(0, 0, 400, compact ? 64 : 18)
-    c.save()
-    c.translate(0, compact ? 57 : 9)
-    drawStory(c, event, seconds, 1, points)
-    c.restore()
-    function text(value, x, y, size, limit, color = '#fff3dd', align = 'left') {
-      c.fillStyle = color
-      c.textAlign = align
-      c.font = size + 'px Helvetica Neue,Arial,sans-serif'
-      c.fillText(value, x, y, limit)
-    }
-    const x = compact ? 18 : 424
-    text(tag, x, compact ? 21 : 27, 15, 139, '#ddd3c0')
-    text(measure, width - 18, compact ? 21 : 27, 16, 215, '#fff3dd', 'right')
-    text(headline, x, compact ? 50 : 63, compact ? 28 : 32, 364)
-    for (let i = 0; i < 2; i++) {
-      const color = i ? '#ffae75' : '#94e5f1'
-      if (compact) text(periods[i] + '  ·  ' + (i ? after : before), x + i * 190, 241, 17, 173, color)
-      else {
-        text(periods[i], x + i * 190, 94, 18, 174, color)
-        text(i ? after : before, x + i * 190, 133, 34, 174, color)
-      }
-    }
-    text(caption, x, compact ? 268 : 165, 16, 365)
-    c.restore()
+  const model = moment(event, metric, context)
+  return {
+    label: model.label,
+    paint: (c, seconds, compact) => paintMoment(c, model, seconds, compact ? 'compact' : 'wide'),
   }
-  return { paint, label }
 }
 
 // Hosts choose the viewport and elapsed time. Both still and moving art use
@@ -138,15 +102,29 @@ export function mountLandscape(
   }
 }
 
-export function still(frame, { dark = false, seconds = 0, ...layout }) {
+// The film builds the same landscape as the clock. Reuse both buffers
+// during assembly, then keep just the completed composite for the transition.
+export function panorama(frame, { dark = false, seconds = 0, ...layout }) {
   const { land, air, painter } = layers(document)
   painter.size(layout)
-  painter.paint(frame, dark, seconds)
   const c = land.getContext('2d')
-  c.setTransform(1, 0, 0, 1, 0, 0)
-  c.drawImage(air, 0, 0)
-  air.width = 0
-  return land
+  return {
+    canvas: land,
+    paint(progress) {
+      painter.paint(frame, dark, seconds, progress)
+      c.save()
+      c.resetTransform()
+      c.drawImage(air, 0, 0)
+      c.restore()
+      if (progress === 1) air.width = 0
+    },
+  }
+}
+
+export function still(frame, options) {
+  const view = panorama(frame, options)
+  view.paint(1)
+  return view.canvas
 }
 
 export function editionDate(frame) {

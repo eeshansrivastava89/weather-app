@@ -11,6 +11,7 @@ export function comparison({ kind, before, after }, metric) {
     const amount = kind === 'daylight' && change < 60 ? change + ' min' : display(change)
     return {
       title,
+      unit,
       delta: (b > a ? '+' : b < a ? '−' : '±') + amount + (unit === ' days' && change === 1 ? ' day' : unit),
       before: display(a),
       after: display(b),
@@ -73,25 +74,25 @@ export function storyContext(event, scene) {
 
 // Choose a concrete change in daily life only when it agrees with the mean.
 // Count against the printed threshold, never against rounded readings.
-function temperatureDetail(event, metric, { highs, lows, rules = defaults.narrative } = {}) {
+export function temperatureDays(event, metric, { highs, lows, rules = defaults.narrative } = {}) {
   if (!highs || !lows) return
   const half = event.values.length / 2
   const sign = Math.sign(event.after - event.before)
   const convert = (v) => (metric ? v : v * 1.8 + 32)
   const units = metric ? '°C' : '°F'
-  function counts(series, test, direction) {
-    const count = (a) => a.filter(test).length
-    const a = count(series.slice(0, half)),
-      b = count(series.slice(half))
-    if (direction * (b - a) >= Math.max(1, half * rules.minChangeFraction))
-      return b + (b === 1 ? ' day' : ' days') + (b > a ? ', up from ' : ', down from ') + a + '.'
+  function counts(series, test, direction, label, freezing = false) {
+    const days = series.map(test)
+    const before = days.slice(0, half).filter(Boolean).length
+    const after = days.slice(half).filter(Boolean).length
+    if (direction * (after - before) >= Math.max(1, half * rules.minChangeFraction))
+      return { days, before, after, label, freezing }
   }
-  const freezes = counts(lows, (v) => v < 0, -sign)
-  if (freezes) return 'Lows below ' + convert(0) + units + ' · ' + freezes
+  const freezes = counts(lows, (v) => v < 0, -sign, convert(0) + units, true)
+  if (freezes) return freezes
   for (const degrees of [rules.hotHighC, rules.warmHighC]) {
     const level = Math.round(convert(degrees))
-    const change = counts(highs, (v) => convert(v) >= level, sign)
-    if (change) return 'Highs hit ' + level + units + ' on ' + change
+    const change = counts(highs, (v) => convert(v) >= level, sign, level + units)
+    if (change) return change
   }
 }
 
@@ -148,7 +149,9 @@ function headline(
   }
 }
 
-export function detail(event, dateAt, metric, context) {
+// Format the compact line and its full accessible description together.
+// Neither depends on parsing or shortening already formatted prose.
+function evidenceText(event, dateAt, metric, change) {
   const { kind, values, after, before, method, evidence } = event
   const rising = after > before
   const half = values.length / 2
@@ -158,83 +161,93 @@ export function detail(event, dateAt, metric, context) {
   switch (kind) {
     case 'ridge': {
       const height = Math.round(evidence.rise * (metric ? 1 : 1 / 0.3048)).toLocaleString('en-US')
-      return (
-        height +
-        (metric ? ' m' : ' ft') +
-        ' above town · ' +
-        before +
-        ' → ' +
-        after +
-        (after === 1 ? ' day' : ' days') +
-        ' of cover'
-      )
+      const fact = height + (metric ? ' m' : ' ft') + ' above town'
+      return { fact, caption: fact + ' · ' + before + ' → ' + after + (after === 1 ? ' day' : ' days') + ' of cover' }
     }
     case 'precip': {
-      if (method === 'run')
-        return (
-          evidence.run +
-          ' straight days ' +
-          (evidence.wet ? 'at or above' : 'under') +
-          ' ' +
-          evidence.threshold +
-          ' mm.'
-        )
-      if (method === 'comparison' || method === 'shift')
-        return (
-          'Wet days ' +
-          (rising ? 'rose' : 'fell') +
-          ' from ' +
-          evidence.wetA +
-          ' to ' +
-          evidence.wetB +
-          ' (≥' +
-          evidence.threshold +
-          ' mm).'
-        )
+      const { threshold, wetA, wetB, run, wet, duration } = evidence
+      const amount = threshold + ' mm'
+      if (method === 'run') return {
+        fact: run + ' days in a row ' + (wet ? '≥ ' : '< ') + amount,
+        caption: run + ' straight days ' + (wet ? 'at or above ' : 'under ') + amount + '.',
+      }
+      if (method === 'comparison' || method === 'shift') return {
+        fact: 'Days ≥ ' + amount + ' · ' + wetA + ' → ' + wetB,
+        caption: 'Wet days ' + (wetB > wetA ? 'rose' : 'fell') + ' from ' + wetA + ' to ' + wetB + ' (≥' + amount + ').',
+      }
       const share = evidence.peak === before + after ? 100 : Math.min(99, Math.round(evidence.share * 100))
-      if (method === 'burst')
-        return (
-          'The last ' +
-          (evidence.duration === 1 ? 'day' : evidence.duration + ' days') +
-          ' brought ' +
-          share +
-          '% of the total.'
-        )
-      return dateAt(evidence.offset) + ' brought ' + share + '% of the ' + values.length + '-day total.'
+      if (method === 'burst') {
+        const span = duration === 1 ? 'day' : duration + ' days'
+        return {
+          fact: 'Last ' + span + ' · ' + share + '% of total',
+          caption: 'The last ' + span + ' brought ' + share + '% of the total.',
+        }
+      }
+      const day = dateAt(evidence.offset)
+      return {
+        fact: day + ' · ' + share + '% of total',
+        caption: day + ' brought ' + share + '% of the ' + values.length + '-day total.',
+      }
     }
-    case 'snow':
-      if (method === 'lag')
-        return 'The daily mean passed ' + (metric ? '0°C' : '32°F') + ' on ' + dateAt(evidence.from) + '.'
-      return 'The snow model reached ' + peak.toFixed(2) + ' on ' + date + '.'
+    case 'snow': {
+      if (method === 'lag') {
+        const start = dateAt(evidence.from)
+        const ice = metric ? '0°C' : '32°F'
+        return {
+          fact: start + ' · Mean rose above ' + ice,
+          caption: 'The daily mean passed ' + ice + ' on ' + start + '.',
+        }
+      }
+      return {
+        fact: date + ' · Index ' + peak.toFixed(2),
+        caption: 'The snow model reached ' + peak.toFixed(2) + ' on ' + date + '.',
+      }
+    }
     case 'green':
-      return '2025 satellite profile · ' + peak.toFixed(2) + ' on ' + date
+      return {
+        fact: date + ' · NDVI ' + peak.toFixed(2),
+        caption: '2025 satellite profile · ' + peak.toFixed(2) + ' on ' + date,
+      }
     case 'temperature': {
       const unit = metric ? '°C' : '°F'
-      if (method === 'rate')
-        return (
-          dateAt(evidence.from) +
-          ' to ' +
-          dateAt(evidence.to) +
-          ' · ' +
-          (Math.abs(evidence.change) * (metric ? 1 : 1.8)).toFixed(1) +
-          unit +
-          (rising ? ' warmer' : ' colder')
-        )
-      const milestone = temperatureDetail(event, metric, context)
-      if (milestone) return milestone
-      const average = (metric ? peak : peak * 1.8 + 32).toFixed(1)
-      return date + ' averaged ' + average + unit + '.'
+      if (method === 'rate') {
+        const start = dateAt(evidence.from), end = dateAt(evidence.to)
+        const amount = (Math.abs(evidence.change) * (metric ? 1 : 1.8)).toFixed(1) + unit
+        return {
+          fact: start + '–' + end + ' · ' + (rising ? '+' : '−') + amount,
+          caption: start + ' to ' + end + ' · ' + amount + (rising ? ' warmer' : ' colder'),
+        }
+      }
+      if (change) {
+        const { before: a, after: b, label, freezing } = change
+        const lead = freezing ? 'Lows below ' + label + ' · ' : 'Highs hit ' + label + ' on '
+        return {
+          fact: (freezing ? 'Lows < ' : 'Highs ≥ ') + label + ' · ' + a + ' → ' + b + (b === 1 ? ' day' : ' days'),
+          caption: lead + b + (b === 1 ? ' day' : ' days') + (b > a ? ', up from ' : ', down from ') + a + '.',
+        }
+      }
+      const average = (metric ? peak : peak * 1.8 + 32).toFixed(1) + unit
+      return { fact: date + ' · Mean ' + average, caption: date + ' averaged ' + average + '.' }
     }
     case 'daylight': {
       const minutes = Math.round(peak * 60)
-      return date + ' had ' + Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm of daylight.'
+      const span = Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm'
+      return { fact: date + ' · ' + span + ' of light', caption: date + ' had ' + span + ' of daylight.' }
     }
     case 'visibility': {
-      const distance = (peak / (metric ? 1000 : 1609.344)).toFixed(1)
+      const distance = (peak / (metric ? 1000 : 1609.344)).toFixed(1) + (metric ? ' km' : ' mi')
       const source = event.source?.startsWith('Open-Meteo') ? 'modeled' : 'reported'
-      return date + ' at noon · ' + distance + (metric ? ' km ' : ' mi ') + source + ' visibility'
+      return {
+        fact: date + ' at noon · ' + distance,
+        caption: date + ' at noon · ' + distance + ' ' + source + ' visibility',
+      }
     }
   }
+}
+
+export function detail(event, dateAt, metric, context) {
+  const change = event.kind === 'temperature' && temperatureDays(event, metric, context)
+  return evidenceText(event, dateAt, metric, change).caption
 }
 
 export function heading({ tier, kind, method, evidence, source }) {
@@ -265,11 +278,12 @@ export function heading({ tier, kind, method, evidence, source }) {
 const shortDate = (date) =>
   new Date(date + 'T12:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 export function storyText(event, metric, context) {
-  const { title, delta, before, after } = comparison(event, metric)
+  const { title, unit, delta, before, after } = comparison(event, metric)
   const periods = event.windows.map(
     ([a, b]) => shortDate(a) + '–' + (a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(-2)) : shortDate(b)),
   )
-  const caption = detail(event, (i) => shortDate(event.dates[i]), metric, context)
+  const change = event.kind === 'temperature' && temperatureDays(event, metric, context)
+  const { caption, fact } = evidenceText(event, (i) => shortDate(event.dates[i]), metric, change)
   const short = {
     temperature: 'Avg. temp',
     precip: 'Precipitation',
@@ -280,12 +294,15 @@ export function storyText(event, metric, context) {
   return {
     title,
     tag: heading(event),
+    readings: [before, after].map(s => s + (unit === ' days' && s === '1' ? ' day' : unit)),
     headline: headline(event, context),
     measure,
     delta,
     before,
     after,
     periods,
+    change,
+    fact,
     caption,
   }
 }

@@ -1,7 +1,5 @@
-import { narrator, tourScript } from './narrator.mjs'
+import { film } from './film.mjs'
 
-// A first visit and a requested demo use the same small, interruptible tour.
-// Link recipients always go directly to their chosen view.
 const $ = (selector) => document.querySelector(selector)
 const seen = 'weather.intro-v1'
 export function firstVisit() {
@@ -15,155 +13,85 @@ export function firstVisit() {
 
 export function welcome(reduced, choose) {
   const cover = $('#arrival')
-  const guide = $('#guide')
-  const sound = $('#voice')
   const skip = $('#skipIntro')
   const change = $('#changeCity')
-  const print = $('#demoPrint')
-  const close = $('#exitGuide')
+  const close = $('#exitFilm')
+  const place = $('#place')
+  const page = document.querySelectorAll('header,main,footer')
   let stop, fade, session, skipTour
   change.onclick = choose
-
-  const voice = narrator(window, (available, audible, speaking) => {
-    sound.hidden = !available
-    sound.setAttribute('aria-pressed', String(audible))
-    sound.title = audible ? 'Mute narration' : 'Hear the clock'
-    sound.classList.toggle('speaking', speaking)
-  })
-  let words, speech
-  function say(text) {
-    words = text
-    speech = voice.speak(text)
+  function block(value) {
+    for (const el of page) el.inert = value
   }
-  sound.onclick = () => {
-    voice.enable(!voice.enabled)
-    if (voice.enabled && words) say(words)
-  }
-  function exit() {
-    session?.abort()
+  function exit(complete = false) {
+    if (!session) return
+    const focused = document.activeElement === close
+    const { dispose, done } = session
     session = null
-    voice.cancel()
-    words = ''
-    if (guide.contains(document.activeElement)) $('#plot').focus({ preventScroll: true })
-    guide.hidden = true
-    print.hidden = true
-    print.replaceChildren()
-    document.querySelector('.demo-pin')?.classList.remove('demo-pin')
-    $('#when').setAttribute('aria-live', 'polite')
+    dispose()
+    block(false)
+    done()
+    if (focused) place.focus({ preventScroll: true })
+    if (complete && !reduced.matches) {
+      $('#place svg')?.animate(
+        [{ transform: 'scale(1)' }, { transform: 'scale(1.25)' }, { transform: 'scale(1)' }],
+        { delay: 380, duration: 620 },
+      )
+    }
   }
-  close.onclick = exit
-  function outside(event) {
-    if (!guide.hidden && !guide.contains(event.target)) exit()
-  }
-  addEventListener('pointerdown', outside, true)
-  addEventListener('click', outside, true)
-  addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (skipTour) skipTour()
-      else if (!guide.hidden) exit()
-    } else if (e.key !== 'Tab') outside(e)
-  }, true)
+  close.onclick = () => exit()
   function leave() {
     skipTour?.()
     exit()
   }
+  addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape') leave()
+    },
+    true,
+  )
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) leave()
   })
   addEventListener('pagehide', leave)
 
-  async function play(actions) {
-    const { rows, stops, turn, open, card } = actions
-    const script = tourScript(actions)
-    const { target, to } = script
-    const last = rows.length - 1
-    session = new AbortController()
-    const { signal } = session
-    guide.hidden = false
-    guide.prepend(sound)
-    $('#when').setAttribute('aria-live', 'off')
-
-    // Captions have a minimum reading time. An unmuted voice can hold the
-    // scene longer, including when enabled halfway through a sentence.
-    async function line(number, title, text, duration) {
-      $('#step').textContent = number + ' / 4  ·  ' + title
-      $('#tip').textContent = text
-      say(number === 3 && target ? 'Compare two ' + target.values.length / 2 + ' day periods. ' + text : text)
-      await new Promise(done => setTimeout(done, duration))
-      while (!signal.aborted) {
-        const heard = speech
-        await heard
-        if (heard === speech) break
-      }
-    }
-    await line(1, 'Weather Clock', script.reading, 2700)
-    if (signal.aborted) return
-    const pin = target && $('#stops').children[stops.indexOf(target)]
-    pin?.classList.add('demo-pin')
-    const sweep = line(2, 'Rewind', script.rewind, 3200)
-    if (!reduced.matches) {
-      const start = performance.now()
-      let painted = 0
-      await new Promise(done => {
-        function step(t) {
-          if (signal.aborted) return done()
-          const p = Math.max(0, (t - start) / 2500)
-          if (p >= 1 || reduced.matches) return done()
-          if (t - painted >= 32) {
-            turn(Math.round(to + (last - to) * (1 - p) ** 2))
-            painted = t
-          }
-          requestAnimationFrame(step)
-        }
-        requestAnimationFrame(step)
-      })
-    }
-    if (signal.aborted) return
-    turn(to)
-    await sweep
-    if (signal.aborted) return
-    pin?.classList.remove('demo-pin')
-    if (target) open(target)
-    await line(3, script.period, script.story, 4400)
-    if (signal.aborted) return
-    // A proof print stays out of gallery history, sharing and creation metrics.
-    print.replaceChildren(card())
-    print.hidden = false
-    await line(4, 'Postcard', script.postcard, 3400)
-    if (signal.aborted) return
-    exit()
-    turn(last)
-  }
-
   function hide() {
     stop?.()
-    voice.cancel()
     stop = null
     skipTour = null
     fade?.cancel()
     fade = null
     cover.inert = false
     cover.hidden = true
-    for (const el of document.querySelectorAll('header,main,footer')) el.inert = false
+    cover.classList.remove('traveling', 'long')
+    $('#departure').textContent = $('#distance').textContent = ''
+    block(!!session)
   }
-  function start(city, intro, signal, demo) {
+  function start(city, intro, signal) {
     exit()
     hide()
-    $('#introActions').prepend(sound)
-    voice.enable(demo)
-    $('#introActions').classList.toggle('tour', intro)
     cover.hidden = false
-    for (const el of document.querySelectorAll('header,main,footer')) el.inert = true
+    block(true)
     $('#arrivalCity').textContent = city
-    const notes = ['Winding the clock…', 'Counting the rainy days…', 'Giving the clouds a nudge…', 'Still waiting on the weather…']
-    let note = 0, rotate, timer, resolve
-    const invitation = new Promise((done) => { resolve = done })
+    const notes = [
+      'Winding the clock…',
+      'Counting the rainy days…',
+      'Giving the clouds a nudge…',
+      'Still waiting on the weather…',
+    ]
+    let note = 0,
+      rotate,
+      timer,
+      resolve
+    const invitation = new Promise((done) => {
+      resolve = done
+    })
     function wait() {
       clearTimeout(timer)
       $('#invitation').hidden = true
       skip.hidden = !intro
       $('#progress').hidden = change.hidden = false
-      words = ''
       $('#arrivalNote').textContent = notes[0]
       rotate = setInterval(() => {
         $('#arrivalNote').textContent = notes[++note]
@@ -178,20 +106,17 @@ export function welcome(reduced, choose) {
     }
     signal.addEventListener('abort', stop, { once: true })
     if (intro) {
-      try { localStorage.setItem(seen, '1') } catch {}
+      try {
+        localStorage.setItem(seen, '1')
+      } catch {}
       $('#invitation').hidden = skip.hidden = false
       $('#progress').hidden = change.hidden = true
-      // The explicit Demo click speaks synchronously in the user gesture.
-      say('What’s it like to live in a city for a whole year?')
       skip.onclick = skipTour = () => {
         intro = false
         skipTour = null
         skip.hidden = true
-        voice.cancel()
-        $('#introActions').classList.remove('tour')
         if (!$('#invitation').hidden) wait()
       }
-      // Keep the last line in place if the scene is already ready.
       timer = setTimeout(() => {
         resolve()
         timer = setTimeout(wait, 100)
@@ -199,24 +124,54 @@ export function welcome(reduced, choose) {
     } else wait()
     return {
       invitation,
+      route(from, to, km, metric) {
+        const distance = metric ? km : km / 1.609344
+        const digits = distance < 10 ? 1 : 0
+        $('#distance').textContent = distance.toLocaleString('en-US', { maximumFractionDigits: digits }) +
+          (metric ? ' km' : ' mi')
+        $('#departure').textContent = from
+        $('#arrivalCity').textContent = to
+        cover.classList.add('traveling')
+        cover.classList.toggle('long', from.length + to.length > 18)
+      },
       async reveal(actions) {
         if (signal.aborted) return
         const focused = cover.contains(document.activeElement)
         stop()
-        if (intro) await speech
-        if (signal.aborted) return
-        if (!reduced.matches && !document.hidden) {
+        if (intro && !document.hidden) {
+          try {
+            session = { dispose: film(actions, reduced, exit), done: actions.done }
+          } catch (error) {
+            console.warn(error)
+          }
+        }
+        if (!session) actions.done()
+        if (!session && !reduced.matches && !document.hidden) {
           cover.inert = true
+          if (cover.classList.contains('traveling')) {
+            const face = $('#arrivalFace')
+            const a = face.getBoundingClientRect(), b = $('#plot').getBoundingClientRect()
+            const x = b.left + b.width / 2 - a.left - a.width / 2
+            const y = b.top + b.height / 2 - a.top - a.height / 2
+            face.animate([{ transform: 'none' }, {
+              transform: 'translate(' + x + 'px,' + y + 'px) scale(' + b.width / a.width + ')',
+            }], { duration: 380, easing: 'ease-in-out' })
+          }
           fade = cover.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'ease-out' })
           await fade.finished.catch(() => {})
           if (signal.aborted) return
         }
         hide()
-        if (intro && actions.rows.length > 1 && !document.hidden)
-          play(actions).catch(() => exit())
-        if (focused) (guide.hidden ? $('#place') : close).focus({ preventScroll: true })
+        if (focused) (session ? close : place).focus({ preventScroll: true })
       },
     }
   }
-  return { start, hide, exit, get active() { return !guide.hidden } }
+  return {
+    start,
+    hide,
+    exit,
+    get active() {
+      return !!session
+    },
+  }
 }

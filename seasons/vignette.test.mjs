@@ -16,7 +16,7 @@ test('daily plot preserves the zero baseline, actual peaks and exact detector sp
   assert.equal(points.length, e.dates.length)
   assert.deepEqual(
     points.filter((p) => p.focus).map((p) => p.height),
-    [32, 32, 32],
+    [52, 52, 52],
   )
   assert.ok(points.slice(0, -3).every((p) => p.height === 0))
   assert.equal(points[0].ink, points[13].ink)
@@ -35,7 +35,7 @@ test('every visual has a palette, two series colors and bounded points at the sh
       const points = series(event)
       assert.equal(palette(event).length, 4)
       assert.equal(new Set(points.map((p) => p.ink)).size, 2)
-      assert.ok(points.every((p) => p.height >= 0 && p.height <= 32 && p.x > 0 && p.x < 400 && !p.focus))
+      assert.ok(points.every((p) => p.height >= 0 && p.height <= 52 && p.x > 0 && p.x < 400 && !p.focus))
       assert.equal(points[0].bars, kind === 'precip' || kind === 'ridge')
     }
 })
@@ -63,4 +63,17 @@ test('method accents use only the detector evidence and keep comparison labels d
     palette({ kind: 'temperature', before: 4, after: 17 }),
     palette({ kind: 'temperature', before: 17, after: 4 }),
   )
+})
+
+test('small differences keep their proportion without stretching to fill the plot', () => {
+  const heights = (kind, ...values) => series({ values, kind, evidence: {} }).map(p => +p.height.toFixed(2))
+  assert.deepEqual(heights('temperature', -1, -1), [26, 26])
+  assert.deepEqual(heights('temperature', -1, -.9), [25.48, 26.52])
+  assert.deepEqual(heights('precip', 0, 1), [0, 10.4])
+  assert.deepEqual(heights('visibility', 0, 100), [0, 1.04])
+  assert.deepEqual(heights('green', -0.99, -0.94), [3.47, 20.8])
+  assert.deepEqual(heights('daylight', 23.75, 24), [39, 52])
+  assert.deepEqual(heights('daylight', 0, 0), [0, 0])
+  assert.deepEqual(heights('snow', .1, .2), [5.2, 10.4])
+  assert.deepEqual(heights('ridge', 0, 1), [0, 52])
 })

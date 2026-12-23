@@ -1,12 +1,13 @@
 // A small panoramic print, independent of the host, date format and units.
 // The sky is an illustration. The lower strip alone is a plot of daily values.
 import { clamp } from '../clock/math.mjs'
+import { chartMinSpan } from './event-settings.mjs'
 
 const tau = Math.PI * 2
 const { cos, sin } = Math
 const noise = (i) => (sin(i * 41.773 + 51.3) * 895.13 + 896) % 1
-const blue = '#94e5f1',
-  peach = '#ffae75'
+export const periodInks = ['#92deff', '#ffb37e']
+const chartHeight = 52
 const inks = {
   ridge: ['#12273b', '#315d7c', '#ffbd87', '#101f32'],
   snow: ['#142842', '#6489ac', '#ebcfe0', '#121e33'],
@@ -23,74 +24,103 @@ export function palette(event) {
   return inks[event.kind]
 }
 
+// The two windows share one domain in source units. Center small changes
+// in the minimum span, respecting physical limits at either end.
+function domain(kind, values) {
+  if (kind === 'ridge' || kind === 'snow') return [0, 1]
+  const hi = Math.max(...values)
+  if (kind === 'precip') return [0, Math.max(chartMinSpan.precip, hi)]
+  const lo = Math.min(...values)
+  const span = Math.max(chartMinSpan[kind], hi - lo)
+  const floor = kind === 'temperature' ? -Infinity : kind === 'green' ? -1 : 0
+  const ceiling = kind === 'daylight' ? 24 : kind === 'green' ? 1 : Infinity
+  return [Math.max(floor, Math.min(ceiling - span, (lo + hi - span) / 2)), span]
+}
+
 export function series(event) {
   const { values, kind, evidence } = event
-  // Only mark specific dates when the detector actually used a dated
-  // sub-interval. All other comparisons are between entire periods.
   const start = evidence.offset ?? evidence.from ?? values.length - (evidence.run ?? 0)
   const end = evidence.to ?? start + (evidence.duration ?? evidence.run ?? 0) - 1
-  const bars = ['precip', 'ridge'].includes(kind)
-  const min = bars || kind === 'snow' ? 0 : Math.min(...values)
-  const max = kind === 'snow' || kind === 'ridge' ? 1 : Math.max(...values)
-  const step = 312 / values.length
+  const [min, span] = domain(kind, values)
+  const step = 300 / values.length
   return values.map((v, i) => ({
-    x: 44 + (i + 0.5) * step,
-    height: (32 * (v - min)) / (max - min || 1),
-    width: step * 0.65,
-    ink: i < values.length / 2 ? blue : peach,
-    bars,
+    x: 50 + (i + 0.5) * step,
+    height: chartHeight * clamp((v - min) / span),
+    width: step * 0.68,
+    ink: periodInks[Number(i >= values.length / 2)],
+    bars: kind === 'precip' || kind === 'ridge',
     focus: i >= start && i <= end,
   }))
 }
 
-function plot(c, points, progress) {
+// The daily chart occupies the same 300 × 52 strip in every illustration.
+// One fixed midpoint identifies the boundary even without color.
+function plot(c, points) {
+  const base = 150
   c.save()
+  c.fillStyle = '#cedde93d'
+  c.fillRect(50, base, 300, 1)
+  c.setLineDash([3, 4])
+  c.strokeStyle = '#deeaf577'
+  c.lineWidth = 1.2
   c.beginPath()
-  c.rect(42, 116, 316 * progress, 50)
-  c.clip()
-  c.lineJoin = 'round'
-  c.lineCap = 'round'
-  for (const [i, p] of points.entries()) {
-    const { x, height, width, ink, bars } = p
-    if (p.focus) {
-      c.fillStyle = '#fff2ce30'
-      c.fillRect(x - width * 0.73, 121, width * 1.46, 39)
-      c.fillStyle = '#fff2ce'
-      c.fillRect(x - width * 0.77, 119, width * 1.54, 2)
-    }
-    c.fillStyle = ink
-    if (bars) {
-      if (height) c.fillRect(x - width / 2, 158 - height, width, height)
-      else c.fillRect(x - width / 2, 157, width, 1)
-    } else {
-      const prev = points[i - 1] ?? p
-      c.strokeStyle = ink
-      c.lineWidth = 2.6
+  c.moveTo(200, base - chartHeight - 2)
+  c.lineTo(200, base + 5)
+  c.stroke()
+  c.setLineDash([])
+
+  if (points[0].bars) {
+    for (const { x, height, ink, width } of points) {
+      if (!height) continue
+      c.fillStyle = ink
       c.beginPath()
-      c.moveTo(prev.x, 157 - prev.height)
-      c.lineTo(x, 157 - height)
-      c.stroke()
-      c.globalAlpha = 0.22
-      c.fillRect(x - 1, 157 - height, 2, height)
-      c.globalAlpha = 1
+      c.roundRect(x - width / 2, base - height, width, height, Math.min(1.6, height / 2))
+      c.fill()
+    }
+  } else {
+    const first = points[0], last = points.at(-1)
+    const shade = c.createLinearGradient(0, base - chartHeight, 0, base)
+    shade.addColorStop(0, '#91dfff44')
+    shade.addColorStop(1, '#91dfff00')
+    c.fillStyle = shade
+    c.beginPath()
+    c.moveTo(first.x, base)
+    for (const p of points) c.lineTo(p.x, base - p.height)
+    c.lineTo(last.x, base)
+    c.fill()
+
+    const ink = c.createLinearGradient(50, 0, 350, 0)
+    ink.addColorStop(0.5, first.ink)
+    ink.addColorStop(0.5, last.ink)
+    c.lineWidth = 4
+    c.lineJoin = 'round'
+    c.strokeStyle = ink
+    c.beginPath()
+    for (const p of points) c.lineTo(p.x, base - p.height)
+    c.stroke()
+    for (const p of [first, last]) {
+      c.fillStyle = p.ink
+      c.beginPath()
+      c.arc(p.x, base - p.height, 4, 0, tau)
+      c.fill()
     }
   }
-  c.fillStyle = '#ffffff45'
-  c.fillRect(44, 160, 312, 1)
-  c.fillRect(199.5, 121, 1, 42)
+  // Underline only the days explicitly identified by the detector.
+  c.fillStyle = '#fff2ceaa'
+  const step = 300 / points.length
+  for (const p of points) if (p.focus) c.fillRect(p.x - step / 2, base + 6, step, 1.5)
   c.restore()
 }
 
 // Fixed coordinates keep the same crop in a dial, a print and a standalone piece.
-export function drawStory(c, event, seconds = 0, reveal = 1, points = series(event)) {
+export function drawStory(c, event, seconds, points) {
   const { kind, values, before, after } = event
   const [top, mid, horizon, base] = palette(event)
   const rising = after > before
   const t = seconds
   const sway = sin(t * 1.4)
-  // The second period comes into view with the plot. Leave the first
-  // period visible at left, including on stills and reduced-motion hosts.
-  const blend = (x) => clamp((x - 125) / 150) * reveal
+  // Blend the illustration across space. Every daily mark is visible from frame one.
+  const blend = (x) => clamp((x - 125) / 150)
   const local = (x) => before + (after - before) * blend(x)
   function gradient(y, h, ...colors) {
     const g = c.createLinearGradient(0, y, 0, h)
@@ -135,13 +165,13 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
   }
   c.save()
   c.beginPath()
-  c.rect(0, 0, 400, 166)
+  c.scale(1, .77)
+  c.rect(0, 0, 400, 127)
   c.clip()
   c.fillStyle = gradient(0, 93, top, mid, horizon)
   c.fillRect(0, 0, 400, 166)
-  const lift = 1 - reveal
   if (kind === 'snow') {
-    sun(rising ? 116 : 284, 62 + lift * 20, 25, '#ffebd8')
+    sun(rising ? 116 : 284, 62, 25, '#ffebd8')
     hills(84, '#8298bd', 7, 16)
     hills(92, '#375072', 3, 14)
     const drift = gradient(68, 120, '#eafcff', '#749ebd')
@@ -149,7 +179,7 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       for (let i = 0; i < 17; i++) {
         const x = i * 26 - 4 + j * 11
         const depth = clamp(local(x))
-        const h = (j ? 78 : 53) * (0.46 + 0.64 * noise(i + 21 * j)) * reveal
+        const h = (j ? 78 : 53) * (0.46 + 0.64 * noise(i + 21 * j))
         const bottom = 98 + j * 15 + sin(x / 50) * 6
         const tint = j ? base : '#264467'
         for (let k = 0; k < 4; k++) {
@@ -171,8 +201,8 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
     // use days of cover on the peaks instead.
     for (let i = 0; i < 8; i++) {
       const x = 48 + i * 44 + noise(i + 4) * 10
-      const y = 117 - (20 + 16 * noise(i + 2)) * reveal
-      const h = 14 * reveal
+      const y = 117 - (20 + 16 * noise(i + 2))
+      const h = 14
       c.fillStyle = i % 2 ? '#22344e' : '#344969'
       c.fillRect(x - 17, y, 34, 120 - y)
       shape(base, x - 21, y, x - 9, y - h, x + 8, y - h, x + 21, y)
@@ -180,12 +210,12 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       shape('#eff7ff', x - 9, y - h, x + 8, y - h, x + 8 + cap, y - h + cap, x - 9 - cap, y - h + cap)
       for (let j = 0; j < 3; j++) {
         c.fillStyle = noise(3 * i + j) > 0.35 ? '#ffd398' : base
-        c.fillRect(x - 12 + j * 10, y + 5, 5, 7 * reveal)
+        c.fillRect(x - 12 + j * 10, y + 5, 5, 7)
       }
     }
   } else if (kind === 'ridge') {
     const cover = (x) => clamp(local(x) / (values.length / 2))
-    sun(rising ? 109 : 291, 66 + lift * 28, 27)
+    sun(rising ? 109 : 291, 66, 27)
     hills(88, '#8c84a0', 4, 23)
     function peak(x, y, w, ink) {
       const snow = cover(x)
@@ -227,7 +257,7 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       for (let j = 1; j < 7; j++)
         line(x - w * 0.06 * j, y + h * 0.068 * j, x - w * 0.17 * j, 126, '#ccf5ff35', 1.4)
       if (snow <= 0) return
-      const s = h * snow * 0.77 * reveal
+      const s = h * snow * 0.77
       shape(
         '#f7f4ea',
         x - s * 0.93,
@@ -265,8 +295,8 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
     }
     peak(69, 56, 110, '#53688b')
     peak(344, 61, 107, '#53688b')
-    peak(229, 42 + lift * 30, 132, '#506a89')
-    peak(142, 19 + lift * 35, 130, '#304c6a')
+    peak(229, 42, 132, '#506a89')
+    peak(142, 19, 130, '#304c6a')
     hills(111, base, 2, 12)
     for (let i = 0; i < 36; i++) {
       const x = i * 11.6
@@ -275,13 +305,13 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       shape(base, x - 5, y + 5, x, y - h, x + 5, y + 5)
     }
   } else if (kind === 'precip') {
-    sun(rising ? 83 : 317, 75 + lift * 22, 20)
+    sun(rising ? 83 : 317, 75, 20)
     hills(92, '#326177', 3)
     for (let k = 0; k < 3; k++) {
       for (let i = 0; i < 14; i++) {
         const x = i * 33 - 15 + 4 * sin(t * 0.45 + k + i)
         const strength = local(x) / Math.max(before, after, 1)
-        const y = 27 - k * 13 + strength * 16 + 10 * noise(i + k) - 18 * lift
+        const y = 27 - k * 13 + strength * 16 + 10 * noise(i + k)
         disc(x, y - 15, 22 + noise(i + 5) * 18, ['#7a9bab', '#426e89', '#163144'][k])
       }
     }
@@ -290,7 +320,7 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
     const max = Math.max(...values) || 1
     for (const [i, value] of values.entries()) {
       const p = Math.sqrt(value / max)
-      const x = 44 + ((i + 0.5) * 312) / values.length
+      const x = points[i].x
       for (let j = 0; j < Math.ceil(p * 11); j++) {
         const seed = i * 29 + j
         const y = 22 + ((noise(seed) * 74 + t * (85 + 65 * noise(seed + 1))) % 74)
@@ -308,20 +338,19 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
       c.globalAlpha = 1
     }
   } else if (kind === 'daylight') {
-    const hoursNow = before + (after - before) * reveal
-    const length = clamp(hoursNow / 24)
+    const length = clamp(after / 24)
     for (let i = 1; i < 60; i++) disc(noise(i) * 400, noise(100 + i) * 62, noise(23 + i) * 1.4, '#fff6d2c0')
-    for (const [i, hours] of [before, hoursNow].entries()) {
+    for (const [i, hours] of [before, after].entries()) {
       const a = (Math.PI * hours) / 48
       c.beginPath()
       c.ellipse(200, 98, 168, 81 - i * 11, 0, 1.5 * Math.PI - a, 1.5 * Math.PI + a)
       c.setLineDash(i ? [] : [3, 5])
       c.lineWidth = i ? 3 : 2
-      c.strokeStyle = i ? '#ffe6a3' : blue
+      c.strokeStyle = i ? '#ffe6a3' : periodInks[0]
       c.stroke()
     }
     c.setLineDash([])
-    const angle = (0.62 * cos(t * 0.75 + 1) - 0.35 * lift) * Math.PI * 0.5 * length
+    const angle = (0.62 * cos(t * 0.75 + 1)) * Math.PI * 0.5 * length
     if (length > 0) sun(200 + 168 * sin(angle), 98 - 70 * cos(angle), 17)
     hills(96, '#883843', 2)
     hills(110, base, 7)
@@ -362,9 +391,9 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
     for (let j = 0; j < 2; j++)
       for (let i = 0; i < 16; i++) {
         const x = i * 28 + j * 13
-        const sample = Math.round(clamp((x - 44) / 312) * (values.length - 1))
-        const vigor = clamp(before + (values[sample] - before) * reveal)
-        const size = (0.42 + vigor * 0.55) * (0.64 + 0.5 * noise(i + j * 23)) * (1 - 0.44 * lift)
+        const sample = Math.round(clamp((x - 50) / 300) * (values.length - 1))
+        const vigor = clamp(values[sample])
+        const size = (0.42 + vigor * 0.55) * (0.64 + 0.5 * noise(i + j * 23))
         c.save()
         c.translate(x, 121 + j * 17)
         c.scale(size, size)
@@ -389,20 +418,20 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
     // Contours follow the actual daily means. The disc sits over the
     // warmest sample, even in a cooling story.
     const warm = rising && after > 0
-    const x = 44 + ((values.indexOf(Math.max(...values)) + 0.5) * 312) / values.length
+    const x = points[values.indexOf(Math.max(...values))].x
     for (let i = 0; i < 48; i++) {
       const a = (i * tau) / 48
       line(x + 34 * cos(a), 55 + 34 * sin(a), x + 140 * cos(a), 55 + 140 * sin(a), '#fff0ba33', 2)
     }
-    sun(x, 55 + lift * 35 + 2 * sway, 32, warm ? '#fff4a7' : '#ebffff')
+    sun(x, 55 + 2 * sway, 32, warm ? '#fff4a7' : '#ebffff')
     for (let j = 0; j < 8; j++) {
       c.beginPath()
       c.moveTo(-18, 140)
       for (let i = -1; i < points.length; i++) {
         const p = points[Math.max(i, 0)]
         const u = i < 0 ? -18 : p.x
-        const y = 83 + j * 6 - p.height * (1 - j * 0.08) * reveal + 3 * sin(u / 32 + t + j * 0.45)
-        c.quadraticCurveTo(u, y, u + 156 / points.length, y)
+        const y = 83 + j * 6 - 32 * (p.height / chartHeight) * (1 - j * 0.08) + 3 * sin(u / 32 + t + j * 0.45)
+        c.quadraticCurveTo(u, y, u + 150 / points.length, y)
       }
       c.lineTo(420, 82 + j * 6)
       c.lineTo(420, 140)
@@ -417,6 +446,6 @@ export function drawStory(c, event, seconds = 0, reveal = 1, points = series(eve
   c.fillRect(0, 82, 400, 84)
   c.fillStyle = gradient(0, 22, top, top + '00')
   c.fillRect(0, 0, 400, 22)
-  plot(c, points, reveal)
   c.restore()
+  plot(c, points)
 }

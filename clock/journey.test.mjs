@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { emerge } from '../seasons/studio.mjs'
-import { route, coast } from './globe.mjs'
+import { route, coast, flightFrame } from './globe.mjs'
 import { lastPlace, remember } from './journey.mjs'
 
 const place = (latitude, longitude) => ({ latitude, longitude })
@@ -30,6 +30,49 @@ test('shortest great-circle paths, including the date line, poles and antipodes,
   assert.equal(Math.round(dateline.km), 222)
   assert.ok(dateline.at(0.5)[0] < -0.999)
 })
+test('the route stays on Earth from departure to the final view, even across a pole', () => {
+  for (const [a, b] of [
+    [place(24.5854, 73.7125), place(47.6062, -122.3321)],
+    [place(47.6062, -122.3321), place(47.61, -122.2)],
+    [place(65, -160), place(65, 20)],
+    [place(-25, 179), place(-25, -179)],
+    [place(0, 0), place(0, 180)],
+    [place(90, 0), place(-90, 180)],
+  ]) {
+    const trip = route(a, b)
+    const last = flightFrame(trip, 1)
+    assert.equal(last.fraction, 1)
+    let previous
+    for (let i = 0; i <= 100; i++) {
+      const frame = flightFrame(trip, i / 100)
+      const tip = frame.project(frame.fraction)
+      assert.ok(tip.visible)
+      if (previous) assert.ok(dot(frame.camera.x, previous.x) > .99, 'no camera flip')
+      previous = frame.camera
+      const p = trip.at(i / 100)
+      const point = last.project(i / 100)
+      assert.ok(point.visible)
+      assert.equal(point.x, dot(last.camera.x, p) * last.scale)
+      assert.equal(point.y, dot(last.camera.y, p) * last.scale)
+    }
+    assert.ok(last.camera.y[2] <= 1e-9)
+  }
+})
+
+test('reversing a trip preserves the view and swaps the pins', () => {
+  const a = place(24.5854, 73.7125), b = place(47.6062, -122.3321)
+  const trip = route(a, b)
+  assert.equal(Math.round(trip.km), 11829)
+  assert.equal(trip.local, false)
+  assert.equal(route(b, place(47.61, -122.2)).local, true)
+  const forward = flightFrame(trip, 1)
+  const reverse = flightFrame(route(b, a), 1)
+  for (const t of [0, .25, .5, .75, 1]) {
+    const p = forward.project(t), q = reverse.project(1 - t)
+    assert.ok(Math.hypot(p.x - q.x, p.y - q.y) < 1e-7)
+  }
+})
+
 test('land rings are complete and closed after packing', () => {
   const rings = coast(Uint8Array.from(readFileSync(new URL('./land.bin', import.meta.url))).buffer)
   assert.ok(rings.length >= 127)

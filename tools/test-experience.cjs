@@ -54,6 +54,31 @@ function mockSDK() {
   for (const [method, ...args] of queue) sdk[method](...args)
 }
 
+// Compare the complete panorama and daily chart across host resolutions.
+// Sample inside the edges to avoid rounding at the canvas boundary.
+async function sampleChart(page, selector) {
+  return page.locator(selector).evaluate((source) => {
+    const c = document.createElement('canvas')
+    c.width = 160
+    c.height = 64
+    const ctx = c.getContext('2d')
+    // Dials use 2x backing pixels. Portrait prints place the inset at (42,693).
+    const printed = source.width !== 800
+    const x = printed ? 900 : 0
+    const y = printed ? 1386 : source.id === 'lens' ? 242 : 220
+    const scale = printed ? .8 : source.id === 'lens' ? 1 : 147 / 158
+    ctx.drawImage(source, x + 4, y + 4, 792, 316 * scale - 8, 0, 0, c.width, c.height)
+    return [...ctx.getImageData(0, 0, c.width, c.height).data].filter((_, i) => i % 4 !== 3)
+  })
+}
+
+async function comparePrint(page, selector, original) {
+  const print = await sampleChart(page, selector)
+  const error = print.reduce((sum, v, k) => sum + Math.abs(original[k] - v), 0) / print.length
+  console.log(selector, 'mean pixel difference', error.toFixed(2))
+  assert.ok(Math.max(...original) - Math.min(...original) > 100 && error < 8)
+}
+
 async function run(engine, output) {
   const { sampleCurrent } = await import('../test/current-samples.mjs')
   const { sampleRecent } = await import('../test/recent-samples.mjs')
@@ -178,94 +203,173 @@ async function run(engine, output) {
       assert.deepEqual(unexpected, [])
       return
     }
+    if (process.argv.includes('--journey')) {
+      deliverArchive()
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+      await page.goto(site + '/?city=seattle')
+      await ready()
+      const choose = async city => {
+        await page.locator('#matches button').filter({ hasText: city }).first().tap()
+        await page.waitForSelector('#arrival.traveling .globe')
+        assert.equal(await page.locator('#arrivalCity').innerText(), city)
+      }
+      // Interrupt a pending switch. The next route starts at the last
+      // displayed city and the old trip must not tear down the new one.
+      let release
+      holdCurrent = new Promise(done => { release = done })
+      await page.locator('#place').tap()
+      await choose('Mumbai')
+      await page.waitForTimeout(550)
+      await page.locator('#changeCity').tap()
+      await choose('Interlaken')
+      assert.equal(await page.locator('#departure').innerText(), 'Seattle')
+      assert.equal(await page.locator('.globe').count(), 1)
+      await page.waitForSelector('#travelFace[data-landed]')
+      for (const [width, height] of [[320,568],[844,390],[1280,800],[390,844]]) {
+        await page.setViewportSize({ width, height })
+        await page.waitForTimeout(300)
+        await capture('route-' + width)
+        assert.ok(await page.evaluate(() => {
+          const cover = document.querySelector('#arrival')
+          const globe = document.querySelector('.globe')
+          const button = document.querySelector('#changeCity').getBoundingClientRect()
+          return cover.scrollWidth <= innerWidth && cover.scrollHeight <= innerHeight &&
+            globe.width > 0 && button.bottom <= innerHeight && !document.querySelector('#arrivalFace svg').clientWidth
+        }), 'journey fits ' + width)
+      }
+      holdCurrent = null
+      release()
+      await ready()
+      assert.equal(await page.locator('#city').innerText(), 'Interlaken')
+      const initial = requests.filter(p => p === '/v1/current').length
+      await page.locator('#place').tap()
+      const start = Date.now()
+      await choose('Seattle')
+      await page.waitForTimeout(1500)
+      assert.ok(await page.locator('#arrival.traveling').isVisible())
+      assert.equal(await page.locator('#travelFace[data-landed]').count(), 0)
+      await capture('cached')
+      await page.waitForSelector('#travelFace[data-landed]')
+      const ms = Date.now() - start
+      assert.ok(ms >= 2500, 'finish the route on a cache hit')
+      await ready()
+      assert.equal(await page.locator('#city').innerText(), 'Seattle')
+      assert.equal(requests.filter(p => p === '/v1/current').length, initial)
+      assert.equal(await page.locator('.globe').count(), 0)
+      assert.deepEqual(unexpected, [])
+      assert.deepEqual(errors, [])
+      console.log(name, 'journey passed, cached flight ms', ms)
+      return
+    }
     if (process.argv.includes('--demo')) {
       deliverArchive()
-      await page.addInitScript(() => {
-        // No sound leaves the test. Offer a remote default first.
-        window.lines = []
-        const synth = {
-          getVoices: () => [
-            { lang: 'en-US', localService: false, default: true },
-            { lang: 'en-US', localService: true },
-          ],
-          addEventListener() {},
-          speak(line) {
-            if (!line.voice?.localService) throw Error('Unexpected voice')
-            window.lines.push(line.text)
-            this.timer = setTimeout(() => line.onend(), 600)
-          },
-          cancel() { clearTimeout(this.timer) },
-        }
-        Object.defineProperty(window, 'speechSynthesis', { value: synth })
-        Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: class {
-          constructor(text) { this.text = text }
-        } })
-      })
+      page.setDefaultTimeout(40000)
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       await page.goto(site + '/')
       await page.waitForSelector('#invitation')
-      await page.waitForTimeout(1900)
+      await page.waitForTimeout(2040)
       await capture('splash')
-      await ready()
-      await capture('guide')
-      for (const width of [320, 360, 390, 400, 844, 1250]) {
-        await page.setViewportSize({width, height: width < 390 ? 640 : width === 844 ? 390 : 844})
-        await page.waitForTimeout(210)
-        await capture('guide-' + width)
-        assert.ok(await page.evaluate(() => document.body.scrollWidth <= innerWidth &&
-          document.querySelector('#showArt').getBoundingClientRect().right <= innerWidth &&
-          document.querySelector('#exitGuide').getBoundingClientRect().bottom <= innerHeight), 'layout ' + width)
-      }
-      await page.setViewportSize({width:390,height:844})
-      async function finish() {
-        await page.waitForSelector('#comparison:not([hidden])')
-        await page.waitForTimeout(900)
-        await capture('story-' + await page.locator('#city').textContent())
-        const title = await page.locator('#headline').textContent()
-        const card = page.locator('#demoPrint canvas')
-        await card.waitFor()
-        assert.ok((await card.getAttribute('aria-label')).includes(title))
-        await page.waitForTimeout(850)
-        await capture('demo-card')
-        await page.waitForSelector('#guide', {state:'hidden'})
+      async function finish(city) {
+        await ready()
+        assert.equal(await page.locator('#city').textContent(), city)
+        await page.waitForSelector('#film[data-shot=city]')
+        const began = Date.now()
+        for (const shot of ['city', 'dial', 'story', 'print', 'question']) {
+          await page.waitForSelector('#film[data-shot=' + shot + ']')
+          await page.waitForTimeout(shot === 'city' ? 1100 : shot === 'dial' ? 1700 : 2900)
+          const text = await page.locator('#filmTitle').innerText()
+          console.log(name, city, shot, text.replaceAll('\n', ' '))
+          assert.doesNotMatch(text, /undefined|NaN/)
+          assert.ok(await page.evaluate(() => {
+            const box = id => document.querySelector(id).getBoundingClientRect()
+            const title = box('#filmTitle'), exit = box('#exitFilm')
+            return title.top >= 0 && title.right <= innerWidth && exit.bottom <= innerHeight &&
+              !!document.querySelector('main[inert]') && !document.querySelector('#voice')
+          }), 'layout ' + shot)
+          if (shot === 'story') {
+            assert.ok(await page.locator('#filmTitle').evaluate(el => el.offsetWidth === 1))
+            const box = await page.locator('#lens').boundingBox()
+            assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= page.viewportSize().width)
+          }
+          if (shot === 'print') {
+            const label = await page.locator('#proof canvas').getAttribute('aria-label')
+            assert.ok(label.includes(city), label)
+          }
+          await capture(city + '-' + shot)
+        }
+        await page.waitForSelector('#film',{state:'hidden'})
+        const duration = Date.now() - began
+        console.log(name, city, 'playback ms', duration)
+        assert.ok(duration >= 30000, 'at least 30 seconds excluding intro and loading')
         assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '365')
-        assert.equal(await page.locator('#gallery[open], #demoPrint canvas, .demo-pin').count(), 0)
+        assert.equal(await page.locator('#gallery[open], #proof canvas, #panorama canvas, main[inert]').count(), 0)
         assert.equal(await page.evaluate(() => location.hash), '')
       }
-      await finish()
-      assert.deepEqual(await page.evaluate(() => window.lines), [])
+      await finish('Interlaken')
       await page.reload()
       await ready()
-      assert.ok(await page.locator('#guide').isHidden())
+      assert.ok(await page.locator('#film').isHidden())
       await page.locator('#demo').tap()
-      await ready()
-      assert.equal(await page.locator('#city').textContent(), 'Seattle')
-      await finish()
-      const lines = await page.evaluate(() => window.lines)
-      assert.equal(lines.length, 5)
-      assert.match(lines[1], /Seattle.*55 degrees Fahrenheit/)
-      assert.match(lines[4], /postcard from Seattle/)
+      await finish('Seattle')
       assert.equal(await page.evaluate(() => localStorage.getItem('weather.last-place')), null)
       assert.equal(await page.evaluate(() => window.events.some(e =>
         ['location_explored','story_opened','postcard_created','date_examined','replay_started'].includes(e.event))), false)
       await page.emulateMedia({ reducedMotion: 'reduce' })
       await page.locator('#demo').tap()
-      await page.locator('#voice').tap()
-      await ready()
-      assert.equal(await page.locator('#voice').getAttribute('aria-pressed'), 'false')
-      await page.locator('#voice').tap()
-      await page.waitForSelector('.demo-pin')
+      await page.waitForSelector('#film[data-shot=story]')
+      const chart = await sampleChart(page, '#lens')
+      await page.waitForSelector('#film[data-shot=print]')
+      await comparePrint(page, '#proof canvas', chart)
+      for (const [width,height] of [[320,568],[360,640],[844,390],[1280,800]]) {
+        await page.setViewportSize({ width, height })
+        await page.waitForTimeout(180)
+        await capture('small-' + width)
+        assert.ok(await page.evaluate(() => {
+          const box = id => document.querySelector(id).getBoundingClientRect()
+          const paper = box('#proof'), exit = box('#exitFilm'), heading = box('#filmTitle')
+          return box('#film').height === innerHeight && exit.bottom <= innerHeight &&
+            paper.left >= 0 && paper.right <= innerWidth && paper.top >= 0 && paper.bottom < innerHeight &&
+            (heading.bottom <= paper.top || heading.right <= paper.left) &&
+            (exit.top >= paper.bottom || exit.right <= paper.left)
+        }), 'postcard and controls fit ' + width)
+      }
+      assert.equal(await page.locator('#film').evaluate(el => el.getAnimations({subtree:true}).length), 0)
       await page.keyboard.press('Escape')
-      assert.ok(await page.locator('#guide').isHidden())
+      assert.ok(await page.locator('#film').isHidden())
       await page.locator('#demo').tap()
       await page.locator('#skipIntro').tap()
       await ready()
-      assert.ok(await page.locator('#guide').isHidden())
+      assert.ok(await page.locator('#film').isHidden())
       await page.waitForTimeout(3600)
-      assert.equal(await page.locator('#comparison:not([hidden]), #demoPrint canvas').count(), 0)
+      assert.equal(await page.locator('#comparison:not([hidden]), #proof canvas').count(), 0)
+      // Exercise the complete sparse path with only one exported day.
+      await page.locator('#sources').tap()
+      await page.locator('#saveScene').click()
+      await page.keyboard.press('Escape')
+      await page.evaluate(async () => {
+        const { film } = await import('/clock/film.mjs')
+        const { geometry } = await import('/clock/dial.mjs')
+        const full = await window.savedYear
+        const day = full.days.at(-1)
+        const year = { ...full, days: [day], events: [] }
+        const geo = geometry([{ ...day.reading, date: day.date }])
+        const started = performance.now()
+        const release = film({ city: 'Seattle', year, geo, metric: true, dark: false },
+          matchMedia('(prefers-reduced-motion: reduce)'), success => {
+            window.sparseSuccess = success && performance.now() - started >= 30000
+            release()
+          })
+      })
+      await page.waitForSelector('#film[data-shot=story]')
+      assert.match(await page.locator('#filmTitle').innerText(), /°C/)
+      assert.match(await page.locator('#filmTitle').innerText(), /low/)
+      assert.match(await page.locator('#filmTitle').innerText(), /high/)
+      await page.waitForSelector('#film[data-shot=print] #proof canvas')
+      await page.waitForSelector('#film', { state: 'hidden' })
+      assert.equal(await page.evaluate(() => window.sparseSuccess), true)
       assert.deepEqual(errors, [])
       assert.deepEqual(unexpected, [])
-      console.log(name, 'automatic demo passed', lines)
+      console.log(name, 'automatic film passed')
       return
     }
     await checkColdCards(browser, now, intercept, errors)
@@ -309,8 +413,9 @@ async function run(engine, output) {
     resume()
     await ready()
     assert.equal(await page.locator('#arrival').isHidden(), true)
-    assert.equal(await page.locator('#guide').isVisible(), true)
-    await page.locator('#exitGuide').tap()
+    assert.equal(await page.locator('#film').isVisible(), true)
+    await page.locator('#exitFilm').tap()
+    assert.equal(await page.locator('#story.opening').count(), 1)
     assert.equal(await page.locator('#play span').textContent(), 'Play year')
     assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '365')
     assert.match(await localTime(), /^Now 12:07 (UTC|GMT)$/)
@@ -329,6 +434,7 @@ async function run(engine, output) {
     assert.doesNotMatch(await page.locator('#insight').innerText(), /Checking past temperatures/)
     assert.match(await page.locator('#refinement').textContent(), /skip days/)
     await page.locator('#prev').tap()
+    assert.equal(await page.locator('#story.opening').count(), 0)
     assert.equal(await page.locator('#plot').getAttribute('aria-valuenow'), '364')
     await page.locator('#reset').tap()
     await capture('waiting')
@@ -350,18 +456,13 @@ async function run(engine, output) {
     assert.match(await page.locator('#refinement').textContent(), /1 older day/)
     await panel.waitFor({ state: 'visible' })
     await page.waitForTimeout(425)
-    assert.match(await page.locator('#headline').innerText(), /^[A-Z].+ /)
-    assert.match(await page.locator('#measure').innerText(), / · [+−±]\d/)
-    assert.ok(
-      await panel.evaluate((p) => {
-        const face = p.getBoundingClientRect()
-        return [...p.querySelectorAll('#headline, #measure, #evidenceType, span, b')].every((el) => {
-          const box = el.getBoundingClientRect()
-          return box.left >= face.left && box.right <= face.right && el.scrollWidth <= el.clientWidth + 1
-        })
-      }),
-      'comparison fits the dial',
-    )
+    assert.equal(await page.locator('#momentLead').count(), 0)
+    const quiet = async () => {
+      for (const field of ['#temp', '#facts', '#condition', '#when', '#localTime', '#insight']) {
+        assert.ok(await page.locator(field).isHidden(), field + ' competes with the story')
+      }
+    }
+    await quiet()
     const pins = page.locator('#stops button')
     const currentPin = page.locator('#stops button[aria-current="true"]')
     assert.ok((await pins.count()) > 0 && (await pins.count()) <= 4)
@@ -371,20 +472,59 @@ async function run(engine, output) {
     const held = await value()
     assert.ok(held > 27 && held < 365)
     assert.ok(Math.abs((await top()) - initialY) < 1, 'dial shifted during comparison')
+    assert.equal(await page.locator('#weekArt').getAttribute('data-view'), 'chart')
+    assert.ok(explanation.includes('–') && explanation.match(/–/g).length >= 2)
+    const timer = page.locator('.plate > .timer')
+    assert.ok(await timer.isVisible())
+    const rim = await timer.boundingBox()
+    const face = await page.locator('#plot').boundingBox()
+    for (const side of ['x', 'y', 'width', 'height'])
+      assert.ok(Math.abs(rim[side] - face[side]) < 1, 'countdown aligned with dial ' + side)
+    assert.ok(await timer.locator('circle').evaluate(circle => {
+      const css = getComputedStyle(circle)
+      return circle.r.baseVal.value > 295 && Number(css.strokeOpacity) <= .5 && css.pointerEvents === 'none'
+    }))
     await capture('replay')
+    const plotSlice = () => page.locator('#weekArt').evaluate(canvas =>
+      canvas.getContext('2d').getImageData(80, 404, 640, 214).data.join(','))
+    const original = await plotSlice()
+    await page.waitForTimeout(4200)
+    await quiet()
+    assert.equal(await panel.innerText(), explanation, 'both periods remain visible throughout')
+    assert.ok(await plotSlice() === original, 'daily plot and readings stayed in place')
+    await capture('moment-chart')
     await play.tap()
     await page.waitForTimeout(350)
+    assert.equal(await page.locator('#weekArt').getAttribute('data-view'), 'pair')
     assert.equal(await value(), held)
-    assert.equal(await panel.innerText(), explanation)
+    assert.ok(await plotSlice() === original, 'showing the extra fact kept the comparison aligned')
+    assert.match(await page.locator('#storyLabel').textContent(), / · [+−±]\d/)
     assert.match(await page.locator('#refinement').textContent(), /1 older day/)
-    assert.equal(await panel.locator('.timer').isVisible(), false)
+    assert.equal(await page.locator('.timer').isVisible(), false)
     assert.equal(await play.innerText(), 'Continue')
+    await page.evaluate(() => {
+      const canvas = document.querySelector('#weekArt')
+      window.timedShots = []
+      window.shotObserver = new MutationObserver(() => {
+        if (canvas.closest('.timed')) window.timedShots.push(canvas.dataset.view)
+      })
+      window.shotObserver.observe(canvas, { attributes: true, attributeFilter: ['data-view'] })
+    })
     await play.tap()
     await page.waitForFunction(
       (n) => Number(document.querySelector('#plot').getAttribute('aria-valuenow')) > n,
       held,
     )
-    await page.waitForFunction(() => document.querySelector('#play span').textContent === 'Play year')
+    await page.waitForFunction(
+      () => document.querySelector('#play span').textContent === 'Play year',
+      null,
+      { timeout: 50000 },
+    )
+    const shots = await page.evaluate(() => {
+      window.shotObserver.disconnect()
+      return window.timedShots
+    })
+    assert.deepEqual([...new Set(shots)], ['chart'], 'each automatic stop uses one chart')
     assert.equal(await value(), 365)
     assert.equal(await panel.isVisible(), false)
     assert.equal(await page.locator('#when').getAttribute('aria-live'), 'polite')
@@ -401,6 +541,11 @@ async function run(engine, output) {
     assert.equal(await play.innerText(), 'Continue')
     assert.ok((await currentPin.getAttribute('title')).startsWith(await shownDate()))
     const storyDay = await value()
+    assert.equal(await page.locator('#weekArt').getAttribute('data-view'), 'pair')
+    await quiet()
+    await page.waitForTimeout(350)
+    await capture('moment-pair')
+    assert.equal(await value(), storyDay)
     const visited = () =>
       page.evaluate(() =>
         window.events.filter((e) => e.event === 'story_opened').map((e) => e.properties.input),
@@ -439,6 +584,9 @@ async function run(engine, output) {
     await capture('flight')
     await ready()
     assert.equal(await cityName(), 'Mumbai')
+    await page.waitForSelector('#story.opening.unfold')
+    await capture('arrival')
+    await page.waitForSelector('#story.opening', { state: 'detached' })
     await page.waitForFunction(() => document.querySelector('#refinement').textContent.includes('skip days'))
     assert.ok((await pins.count()) > 0, 'a failed archive still allows independent comparisons')
     assert.doesNotMatch((await pins.evaluateAll((pins) => pins.map((p) => p.title))).join(' '), /snow|temperature/i)
@@ -482,17 +630,26 @@ async function run(engine, output) {
     hold()
     await pick('Seattle')
     await page.waitForSelector('.globe')
-    await page.waitForSelector('.globe', { state: 'detached' })
+    await page.waitForSelector('#travelFace[data-landed] .globe')
+    await page.waitForTimeout(750)
+    assert.equal(await page.locator('#departure').innerText(), 'Mumbai')
+    assert.match(await page.locator('#distance').innerText(), /[0-9] mi$/)
+    assert.ok(await page.locator('.globe').isVisible())
+    assert.ok((await page.locator('.globe').boundingBox()).width >= 370)
+    assert.ok(await page.locator('#arrivalFace svg').isHidden())
+    await capture('holding')
     assert.equal(await cityName(), 'Mumbai')
     assert.equal(await page.locator('#arrivalCity').textContent(), 'Seattle')
     resume()
     await ready()
     assert.equal(await cityName(), 'Seattle')
     assert.ok(await page.locator('#arrival').isHidden())
+    const departure = Date.now()
     await pick('Bellevue')
     await page.waitForSelector('.globe')
     assert.equal(await page.locator('main[inert]').count(), 1)
     await ready()
+    assert.ok(Date.now() - departure >= 1550, 'short flights must finish before the clock appears')
     assert.equal(await cityName(), 'Bellevue')
     assert.equal(await page.locator('.globe').count(), 0)
     failCurrent = true
@@ -533,10 +690,15 @@ async function run(engine, output) {
     await page.locator('#skipIntro').tap()
     await ready()
     assert.equal(await play.innerText(), 'Play year')
+    // Capture the rewind during the click. By the next frame the hand can
+    // already be on day two.
+    await page.evaluate(() => document.addEventListener('click', () => {
+      window.replayStart = Number(document.querySelector('#plot').getAttribute('aria-valuenow'))
+    }, { once: true }))
     await play.tap()
     assert.equal(await page.locator('main[inert]').count(), 0)
     assert.equal(await play.innerText(), 'Pause')
-    assert.equal(await value(), 1)
+    assert.equal(await page.evaluate(() => window.replayStart), 1)
     assert.equal(
       await page.evaluate(() => window.events.filter((e) => e.event === 'replay_started').length),
       1,
@@ -572,6 +734,8 @@ async function run(engine, output) {
     await input.fill('Interlkaen')
     await input.press('ArrowDown')
     await input.press('Enter')
+    await page.waitForSelector('.globe')
+    assert.equal(await page.locator('#arrival').evaluate(el => el.getAnimations({subtree:true}).length), 0)
     await page.waitForFunction(() => document.querySelector('#city').textContent === 'Interlaken')
     await ready()
     assert.equal(await page.locator('.globe,.opening').count(), 0)
@@ -624,34 +788,13 @@ async function run(engine, output) {
     await pins.first().tap()
     await page.locator('#showArt').tap()
     assert.match(page.url(), /&story=/)
-    // The dial and postcard render the same 400×166 scene at 2× resolution.
-    const compareArt = async (selector, x, y) => {
-      const difference = await page.evaluate(
-        ({ selector, x, y }) => {
-          const face = document.querySelector('#weekArt')
-          const surface = document.querySelector(selector)
-          const pixels = (canvas, x, y) =>
-            canvas.getContext('2d').getImageData(x, y, face.width, face.height).data
-          const dial = pixels(face, 0, 0),
-            other = pixels(surface, x, y)
-          let sum = 0,
-            nonBlank = 0
-          for (let i = 0; i < dial.length; i += 4) {
-            if (dial[i + 3]) nonBlank++
-            for (let j = 0; j < 3; j++) sum += Math.abs(dial[i + j] - other[i + j])
-          }
-          return nonBlank ? sum / (nonBlank * 3) : Infinity
-        },
-        { selector, x, y },
-      )
-      assert.ok(difference < 0.5, selector + ' story diverged by ' + difference)
-    }
+    assert.equal(await page.locator('#weekArt').getAttribute('data-view'), 'pair')
+    await comparePrint(page, '#sheet canvas', await sampleChart(page, '#weekArt'))
     const storyLabel = await page.locator('#sheet canvas').getAttribute('aria-label')
-    for (const id of ['headline', 'measure', 'evidenceType', 'insight']) {
+    for (const id of ['storyLabel', 'insight']) {
       const line = await page.locator('#' + id).textContent()
       assert.ok(line && storyLabel.includes(line), 'same story on postcard: ' + line)
     }
-    await compareArt('#sheet canvas', 84, 1404)
     await page.locator('#artBack').tap()
     await page.waitForFunction(() => !document.querySelector('#gallery canvas'))
     await page.locator('#dismissStory').tap()
@@ -910,6 +1053,7 @@ async function checkColdMap(browser, now, intercept, errors) {
 async function main() {
   const output = process.argv.slice(2).find(arg => !arg.startsWith('--'))
   if (output) mkdirSync(output, { recursive: true })
+  if (process.argv.includes('--demo')) return Promise.all([webkit, chromium].map(engine => run(engine, output)))
   for (const engine of [webkit, chromium]) await run(engine, output)
 }
 main().catch((e) => {

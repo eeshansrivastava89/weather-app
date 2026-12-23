@@ -62,20 +62,28 @@
         <span>What’s it like</span><span>to live in a city</span><em>for a whole year?</em>
       </div>
       <div id="progress" role="status" hidden>
-        <strong id="arrivalCity"></strong>
+        <span id="distance"></span>
+        <div id="routeNames"><span id="departure"></span><strong id="arrivalCity"></strong></div>
         <span id="arrivalNote"></span>
       </div>
       <div id="introActions">
-        <button id="voice" hidden aria-label="Narration" aria-pressed="false">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M3 9h4l5-4v14l-5-4H3z"/>
-            <path class="waves" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/>
-            <path class="quiet" d="m16 10 5 5m0-5-5 5"/>
-          </svg>
-        </button>
         <button id="skipIntro" hidden>Skip demo →</button>
         <button id="changeCity" hidden>Change city</button>
       </div>
+    </section>
+    <section id="film" class="ph-no-capture" aria-label="Weather Clock film" hidden>
+      <div id="panorama" aria-hidden="true"></div>
+      <div id="filmTitle" aria-live="polite" aria-atomic="true">
+        <small></small> <span></span> <em></em> <span class="description"></span>
+      </div>
+      <div id="filmStage" aria-hidden="true">
+        <div id="proof"></div>
+        <div id="watch">
+          <canvas id="face"></canvas>
+          <canvas id="lens" width="800" height="800" aria-hidden="true"></canvas>
+        </div>
+      </div>
+      <button id="exitFilm">Skip demo →</button>
     </section>
     <header>
       <div class="wrap bar">
@@ -156,30 +164,18 @@
               <div id="hubYear"></div>
             </div>
             <div id="comparison" role="status" aria-atomic="true" hidden>
-              <svg class="timer" aria-hidden="true" viewBox="0 0 100 100">
-                <circle cx="50" cy="50" r="48" pathLength="100" />
-              </svg>
-              <strong id="headline"></strong>
-              <div id="evidenceType"></div>
-              <div id="measure"></div>
-              <canvas id="weekArt" width="800" height="332" aria-hidden="true"></canvas>
-              <div class="periods">
-                <div><span id="firstPeriod"></span><b id="firstValue"></b></div>
-                <div><span id="lastPeriod"></span><b id="lastValue"></b></div>
-              </div>
+              <canvas id="weekArt" width="800" height="800" aria-hidden="true"></canvas>
+              <span id="storyLabel"></span>
             </div>
+            <svg class="timer" aria-hidden="true" viewBox="0 0 620 620">
+              <circle cx="310" cy="310" r="299" pathLength="100" />
+            </svg>
             <button id="dismissStory" aria-label="Close comparison" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8l8 8m0-8-8 8"/></svg>
             </button>
-            <div id="demoPrint" hidden></div>
             <div id="stops" role="group" aria-label="Replay highlights" hidden></div>
           </div>
           <figcaption>
-            <div id="guide" hidden>
-              <div aria-live="polite"><small id="step"></small><span id="tip"></span></div>
-
-              <button id="exitGuide" aria-label="Exit demo">×</button>
-            </div>
             <div id="transport">
               <button id="prev" aria-label="Previous day">
                 <svg viewBox="0 0 24 24" width="20" height="20">
@@ -268,7 +264,7 @@
       <p>
         Changing cities keeps your selected date when available. The globe uses
         <a href="https://www.naturalearthdata.com/downloads/110m-physical-vectors/">Natural Earth</a>
-        coastlines and follows a great circle. Short trips use a magnified compass.
+        coastlines. The distance follows the shortest path on a sphere. The dotted section shows the way ahead. Trips under 550 km use a magnified compass.
       </p>
       <p>
         The red triangle marks today. Weather symbols around the rim mark the stops. Select one to compare two stretches of weather.
@@ -279,9 +275,10 @@
         square root of daily precipitation, scaled to the wettest day.
       </p>
       <p>
-        Blue shows the earlier period and orange the next. The date marks the last day.
+        Each story compares two periods on one chart. Pause or tap a symbol for an extra detail.
+        The chart uses blue for the earlier period and orange for the next. The date marks the last day.
         The illustration interprets the change. The strip beneath it plots daily values.
-        A pale band marks the specific days behind a burst, streak or quick change.
+        A short line under the chart marks the days behind a burst, streak or quick change.
         The numbers compare precipitation totals, days with modeled
         ridge snow or averages for the other signals. Tap again or use × to return to that day.
         Open Postcard with a marker selected to include its story. A link redraws that date while it remains in the archive. Save the image to keep this exact version.

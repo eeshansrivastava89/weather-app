@@ -1,6 +1,10 @@
 // Edit here, rebuild with node tools/prepare-site.mjs and reload.
 // All distances are metres, precipitation mm and temperatures °C.
 // discover(days, { selection: { target: 2 } }) overrides only that field.
+// Display only. Minimum daily chart spans in °C, mm, hours, metres and NDVI.
+// These do not affect detection, the saved evidence or the selected units.
+export const chartMinSpan = { temperature: 5, precip: 5, daylight: 1, visibility: 5000, green: 0.15 }
+
 export const defaults = {
   selection: {
     target: 3, // Fill missing stories with local comparisons. Zero disables them.

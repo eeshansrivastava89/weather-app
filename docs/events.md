@@ -47,7 +47,7 @@ A concentrated event stands alone. One day must contribute at least 20 mm, 55% o
 
 ## Local comparisons
 
-When weather events leave room, the clock looks for two contrasting periods. These markers say **Local comparison**. They describe only those dates. They do not assert a sustained change, a weather record or a shift in climate.
+When weather events leave room, the clock looks for two contrasting periods. The event report identifies these as local comparisons. They describe only those dates. They do not assert a sustained change, a weather record or a shift in climate.
 
 A candidate needs at least 90 continuous days from one source. Its absolute difference must rank at or above the 90th percentile among overlapping windows in that segment. For temperature, visibility, daylight, greenness and local snow, medians must move in the same direction as means and at least 90% of the cross-period pairs must agree, counting ties at half weight. Their minimum differences are 1 °C, 2.5 km, 15 minutes, 0.05 NDVI and 0.20 index points respectively. Smaller absolute floors allow contrasts in steadier climates without assigning seasons by latitude or calendar month.
 
@@ -71,7 +71,7 @@ console.log(trial.events, trial.report)
 
 ## Writing the story
 
-The [story formatter](../seasons/story.mjs) turns a selected event into one headline and one detail. It uses the same dates, evidence tier, measurement and signed change on the dial, standalone landscape and postcards. All the wording comes from local rules. There are no extra data requests. The clock does not infer a typical season from one year.
+The [story formatter](../seasons/story.mjs) turns a selected event into one headline and one detail. The accessible description retains the signed change and full supporting detail. The illustration shows the two readings and their dates. All the wording comes from local rules. There are no extra data requests. The clock does not infer a typical season from one year.
 
 - **Temperature.** Name a month only if the full later period fits in it. A warm mean (20°C by default) or at least half the highs reaching the warm threshold can support “heats up”. Cooling below freezing and warming while still below freezing have separate language. Rapid moves keep the detector’s dates.
 - **Everyday thresholds.** Count matching daily highs and lows only when the whole window has plausible extremes, dates, means and consistent sources. Prefer a change in days dipping below freezing, then highs reaching 35°C or 26⅔°C. Round each high threshold to a whole degree in the selected units before counting unrounded readings. For example, 80°F and 27°C are slightly different cutoffs, so their counts can differ. Require a change of at least a quarter of the period in the direction of the mean. Otherwise use a dated daily mean from the later period.
@@ -83,7 +83,11 @@ Tune the temperature language in the `narrative` section of [event-settings.mjs]
 
 ## Drawing the story
 
-The [painter](../seasons/vignette.mjs) reads one saved event, elapsed seconds and a reveal fraction. The illustration is symbolic. The landscape behind the clock still renders the selected date. An illustrated sun, snowflake or skyline cannot establish conditions at a particular hour, snowfall or the cause of low visibility.
+The [moment renderer](../seasons/moment.mjs) prepares one event with its units, two dated readings and a single series spanning both periods. The clock, film, standalone landscape and postcard call `paintMoment` with elapsed seconds. The daily plot and both period summaries stay fixed. Only the illustration moves. Pause or tap a marker to see an extra detail beneath the readings. Reduced motion and prints include that detail by default.
+
+Read left to right. The dividing line separates equal periods on the same scale. For temperature, the line shows daily means even when the supporting fact counts days with lows below freezing or highs at a threshold. That count needs compatible daily extremes for both periods.
+
+The [illustrations](../seasons/vignette.mjs) depict the change across the two periods. The landscape behind the clock shows the selected date. An illustrated sun, snowflake or skyline cannot establish conditions at a particular hour, snowfall or the cause of low visibility.
 
 | Signal | Illustration | Chart |
 | --- | --- | --- |
@@ -95,7 +99,11 @@ The [painter](../seasons/vignette.mjs) reads one saved event, elapsed seconds an
 | Greenness | The seasonal index shapes the fronds. | 2025 seasonal NDVI profile |
 | Visibility | Lower visibility increases the opacity of the mist. | Noon distances |
 
-The line charts for temperature, daylight, greenness and visibility span the local minimum and maximum. Blue and orange identify the two periods. A pale band marks the precise subperiod used by a burst, peak, run, anomaly, rapid move or thaw test. The animation reveals the trace without changing readings. Reduced motion draws the completed frame immediately. The postcard and standalone landscape use the same evidence and [caption logic](../seasons/story.mjs). Printed daily readings refer to the end date.
+Blue marks the earlier period and orange the later one. A dashed line divides them. An underline marks the days behind a burst, peak, run, anomaly, rapid move or thaw. Precipitation and ridge cover use bars. The other five signals use lines.
+
+Daily values share one scale across the two periods. Local snow and ridge cover use a fixed 0–1 scale. Precipitation starts at zero. For the other lines, the range follows the daily extremes within physical bounds. To avoid exaggerating small changes, [`chartMinSpan`](../seasons/event-settings.mjs) sets minimum spans of 5 °C, 5 mm of precipitation, one hour of daylight, 5 km of visibility and 0.15 NDVI. These are display choices. They do not affect detection or the readings.
+
+Reduced motion holds the illustration still. The postcard and standalone landscape use the same evidence and [caption logic](../seasons/story.mjs). Printed daily readings refer to the end date.
 
 ## Local checks
 

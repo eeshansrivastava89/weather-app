@@ -8,6 +8,20 @@ export function emerge(progress, delay, duration) {
   const v = t - 1
   return 1 + 2.35 * v ** 3 + 1.35 * v ** 2
 }
+export function grain(doc) {
+  const paper = doc.createElement('canvas')
+  paper.width = paper.height = 172
+  const ctx = paper.getContext('2d'),
+    im = ctx.createImageData(172, 172)
+  const r = random(13)
+  for (let i = 0; i < im.data.length; i += 4) {
+    im.data[i] = im.data[i + 1] = im.data[i + 2] = r() < 0.5 ? 255 : 0
+    im.data[i + 3] = r() * 12
+  }
+  ctx.putImageData(im, 0, 0)
+  return ctx.createPattern(paper, 'repeat')
+}
+
 export function random(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }

@@ -22,7 +22,7 @@ const files = [
   'clock/clock.css',
   'clock/app.mjs',
   'clock/welcome.mjs',
-  'clock/narrator.mjs',
+  'clock/film.mjs',
   'clock/weather.mjs',
   'clock/shared.mjs',
   'clock/dial.mjs',
@@ -83,6 +83,7 @@ const files = [
   'seasons/events.mjs',
   'seasons/story.mjs',
   'seasons/vignette.mjs',
+  'seasons/moment.mjs',
   'seasons/event-settings.mjs',
 ]
 

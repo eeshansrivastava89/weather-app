@@ -1,3 +1,5 @@
+import { grain } from '../seasons/studio.mjs'
+
 // Unit sphere, east-positive longitude. Follow a great circle with a moving
 // camera basis, avoiding the longitude discontinuity and a flip at the poles.
 const rad = Math.PI / 180,
@@ -26,19 +28,31 @@ export function route(from, to) {
   const normal = Math.hypot(...axis) < 1e-10 ? cross(a, east(from)) : unit(axis)
   const along = cross(normal, a)
   const at = (t) => mix(a, along, angle * t)
-  // Ease the camera roll from local north at departure to local north on arrival.
-  const roll = (p, v) => Math.atan2(dot(east(p), normal), dot(east(p), cross(normal, v)))
-  const start = roll(from, a),
-    delta = roll(to, b) - start
+  const km = 6371 * angle
+  const local = km < 550
+  const zoom = Math.max(1, .6 / Math.max(1e-8, Math.sin(angle / 2)))
+  const bank = local ? 0 : (normal[2] < 0 ? .36 : -.36) / zoom
+
+  // Interpolate the roll once between two north-up views. Recomputing
+  // north during the turn would flip the camera on paths over the poles.
+  function roll(center, z) {
+    const horizontal = cross([0, 0, 1], z)
+    const right = Math.hypot(...horizontal) < 1e-10 ? east(from) : unit(horizontal)
+    const tangent = cross(normal, center)
+    return Math.atan2(dot(right, cross(z, tangent)), dot(right, tangent))
+  }
+  const start = roll(a, a)
+  const mid = at(.5)
+  const delta = roll(mid, mix(mid, normal, bank)) - start
   const turn = Math.atan2(Math.sin(delta), Math.cos(delta))
   function camera(t, tilt = 0) {
     const center = at(t)
-    // A gentle bank exposes the curvature while keeping both pins on the sphere.
     const z = mix(center, normal, tilt)
-    const x = mix(cross(normal, center), cross(z, cross(normal, center)), start + turn * t)
+    const tangent = cross(normal, center)
+    const x = mix(tangent, cross(z, tangent), start + turn * Math.min(1, 2 * t))
     return { x, y: cross(x, z), z }
   }
-  return { at, camera, angle, km: 6371 * angle, duration: 1550 + 1400 * Math.min(1, angle / 1.5) }
+  return { at, camera, angle, km, zoom, bank, local, duration: 1550 + 1400 * Math.min(1, angle / 1.5) }
 }
 
 // Natural Earth 1:110m land. Each little-endian ring holds a point count,
@@ -118,98 +132,153 @@ function trace(c, points, { x, y, z }, s) {
   }
 }
 
+const radius = 262
+const steps = 96
+
+// Project one great-circle track directly onto the visible hemisphere.
+// Pull back to the midpoint and leave both cities in view after landing.
+export function flightFrame(trip, progress) {
+  const { local, zoom, bank } = trip
+  const pan = smooth(progress / .8)
+  const fraction = smooth((progress - .08) / .80)
+  const scale = radius * zoom * (1 + .16 * (1 - pan))
+  const camera = trip.camera(local ? .5 : .08 + .42 * pan, bank * pan)
+  function project(t) {
+    const p = trip.at(t)
+    const x = dot(camera.x, p) * scale
+    const y = dot(camera.y, p) * scale
+    const visible = dot(camera.z, p) >= -1e-9 && Math.hypot(x, y) <= radius + 1e-8
+    return { x, y, visible }
+  }
+  return { local, camera, scale, fraction, project }
+}
+
+function paintRoute(c, { project, fraction, local }) {
+  c.lineCap = 'round'
+  c.lineJoin = 'round'
+  function track(start, end) {
+    c.beginPath()
+    let pen = false
+    for (let i = 0; i <= Math.ceil((end - start) * steps); i++) {
+      const { x, y, visible } = project(Math.min(start + i / steps, end))
+      if (visible) {
+        if (pen) c.lineTo(x, y)
+        else c.moveTo(x, y)
+      }
+      pen = visible
+    }
+  }
+  if (fraction < 1) {
+    track(fraction, 1)
+    c.setLineDash([3, 7])
+    c.strokeStyle = local ? '#fff6d8' : '#472517a8'
+    c.lineWidth = 2.5
+    c.stroke()
+    c.setLineDash([])
+  }
+  track(0, fraction)
+  c.strokeStyle = '#fff3d8dd'
+  c.lineWidth = 7
+  c.stroke()
+  c.strokeStyle = '#cf3b1c'
+  c.lineWidth = 4
+  c.stroke()
+  const end = project(1)
+  for (const [point, destination] of [[project(0), false], [end, true]]) {
+    if (!point.visible) continue
+    c.save()
+    c.translate(point.x, point.y)
+    disc(c, 13, '#10243455')
+    disc(c, destination ? 10 : 7, destination ? '#cf421e' : '#14344a', '#fff4da', 4)
+    if (destination) disc(c, 3, '#fff3cd')
+    c.restore()
+  }
+  if (fraction > 0 && fraction < 1) {
+    const point = project(fraction)
+    if (point.visible) {
+      c.save()
+      c.translate(point.x, point.y)
+      const glow = c.createRadialGradient(0, 0, 1, 0, 0, 27)
+      glow.addColorStop(0, '#ffedb3')
+      glow.addColorStop(.38, '#ff923cd9')
+      glow.addColorStop(1, '#ff701500')
+      disc(c, 27, glow)
+      disc(c, 7, '#fff9dc')
+      c.restore()
+    }
+  }
+  return end
+}
+
 export function globe(canvas, earth, trip, dark) {
   const c = canvas.getContext('2d')
-  const size = Math.ceil(Math.max(480, Math.min(1200, canvas.clientWidth * 2)))
+  const size = Math.min(1440, Math.ceil(canvas.clientWidth * Math.min(devicePixelRatio, 2.5)))
   canvas.width = canvas.height = size
   c.setTransform(size / 620, 0, 0, size / 620, size / 2, size / 2)
-  const paper = dark ? '#221f1b' : '#f5ecd8',
-    ink = dark ? '#f4ddbc' : '#42382d'
-  const sea = dark ? '#142d39' : '#346175',
-    land = dark ? '#bc9265' : '#e6cc99'
-  const copper = dark ? '#ffa270' : '#9e3921',
-    flare = '#ff6435'
-  const ocean = c.createRadialGradient(-100, -124, 10, 0, 0, 266)
-  ocean.addColorStop(0, dark ? '#40747b' : '#719fa0')
-  ocean.addColorStop(0.65, sea)
-  ocean.addColorStop(1, '#122f40')
-  const shadow = c.createRadialGradient(-65, -80, 110, -32, -44, 320)
-  shadow.addColorStop(0, '#fff7d827')
-  shadow.addColorStop(0.62, '#271c2607')
-  shadow.addColorStop(1, '#101120a3')
-  // The graduated case stays fixed as the earth turns inside it.
-  disc(c, 302, paper, ink + '55', 2)
-  disc(c, 295, null, ink + '88')
-  for (let i = 0; i < 180; i++) {
-    c.rotate(tau / 180)
-    c.fillStyle = i % 15 ? ink + '99' : copper
-    c.fillRect(-0.8, -289, i % 15 ? 1.3 : 2.5, i % 15 === 0 ? 17 : i % 5 === 0 ? 12 : 6)
-  }
-  disc(c, 269, null, ink, 1.5)
-  disc(c, 265, null, copper, 1.5)
-  c.lineJoin = 'round'
-  const path = Array.from({ length: 129 }, (_, i) => trip.at(i / 128))
+  const texture = grain(canvas.ownerDocument)
+  const ink = dark ? '#f4ddbc' : '#5d4936'
+  const ocean = c.createRadialGradient(-109, -134, 12, -20, -25, 288)
+  ocean.addColorStop(0, '#68abad')
+  ocean.addColorStop(.5, '#286077')
+  ocean.addColorStop(1, '#09233c')
+  const land = c.createLinearGradient(-95, -240, 134, 238)
+  land.addColorStop(0, '#fff0c7')
+  land.addColorStop(.5, '#e7c28c')
+  land.addColorStop(1, '#b47549')
+  const shade = c.createRadialGradient(-90, -104, 80, -31, -47, 315)
+  shade.addColorStop(0, '#fffce415')
+  shade.addColorStop(.54, '#12273a05')
+  shade.addColorStop(.84, '#12193670')
+  shade.addColorStop(1, '#060c22e8')
+  const rim = c.createRadialGradient(0, 0, 232, 0, 0, 265)
+  rim.addColorStop(0, '#8bd9e900')
+  rim.addColorStop(.82, '#8bd9e933')
+  rim.addColorStop(1, '#d6fffede')
+  const halo = c.createRadialGradient(0, 0, 260, 0, 0, 302)
+  halo.addColorStop(0, dark ? '#72e6ff66' : '#13476445')
+  halo.addColorStop(1, '#7cbfce00')
+
   return (progress) => {
-    const t = smooth((progress - 0.12) / 0.76)
-    const local = trip.km < 550
-    const middle = Math.sin(Math.PI * t)
-    const zoom = local ? 1.05 / trip.angle : Math.min(7, Math.max(1, 0.94 / trip.angle))
-    // Center both endpoints precisely as the dial disappears and returns.
-    const along = local ? t * 0.62 + 0.19 : t + 0.15 * Math.sin(t * tau)
-    const camera = trip.camera(along, local ? 0 : (middle * 0.36) / zoom)
-    const scale = 262 * zoom * (1 + (local ? 0.1 : 0.7) * (1 - middle))
+    const frame = flightFrame(trip, progress)
+    const { camera, scale, local } = frame
+    c.clearRect(-310, -310, 620, 620)
     c.save()
-    disc(c, 262, sea)
-    disc(c, 262, ocean)
+    disc(c, 302, halo)
+    disc(c, 281, null, ink + '55')
+    for (let i = 0; i < 180; i++) {
+      c.fillStyle = ink + (i % 5 ? '60' : 'ae')
+      c.fillRect(-.75, -282, 1.5, i % 15 === 0 ? -12 : i % 5 ? -4 : -8)
+      c.rotate(tau / 180)
+    }
+    c.save()
+    disc(c, radius, ocean)
     c.clip()
     if (local) compass(c, camera, scale)
     else {
       landPath(c, earth, camera, scale)
-      c.lineWidth = 6
-      c.strokeStyle = '#98d4cc55'
+      c.lineJoin = 'round'
+      c.lineWidth = 7
+      c.strokeStyle = '#92d5ca48'
       c.stroke()
       c.fillStyle = land
       c.fill('evenodd')
-      c.lineWidth = 1.3
-      c.strokeStyle = '#fff1c1c7'
+      c.lineWidth = 1.2
+      c.strokeStyle = '#fff2cebd'
       c.stroke()
       c.beginPath()
       for (const points of grid) trace(c, points, camera, scale)
-      c.strokeStyle = '#fff5ca55'
-      c.lineWidth = 1.1
+      c.strokeStyle = '#fffcdf54'
+      c.lineWidth = 1
       c.stroke()
     }
-    disc(c, 262, shadow)
-    // Inked great-circle track, a luminous leading point and fine range rings.
-    c.beginPath()
-    trace(c, path, camera, scale)
-    c.setLineDash([4, 6])
-    c.strokeStyle = local ? '#fff6d8' : '#402618c9'
-    c.lineWidth = 2.7
-    c.stroke()
-    c.setLineDash([])
-    c.beginPath()
-    const end = trip.at(t)
-    trace(c, [...path.slice(0, 1 + Math.floor(t * 128)), end], camera, scale)
-    c.lineCap = 'round'
-    c.lineWidth = 7
-    c.strokeStyle = '#fff3d8cc'
-    c.stroke()
-    c.lineWidth = 4
-    c.strokeStyle = '#cf3619'
-    c.stroke()
-    for (const p of [path[0], path.at(-1), end]) {
-      if (dot(camera.z, p) < 0) continue
-      c.save()
-      c.translate(dot(camera.x, p) * scale, dot(camera.y, p) * scale)
-      if (p === end) {
-        disc(c, 26 + 6 * Math.sin(t * Math.PI), flare + '36', '#fff9dd99', 1.6)
-        disc(c, 16, flare + '55')
-        disc(c, 9, '#ed4119', '#fff6d8', 3.5)
-      } else disc(c, 6, '#8c301e', '#fff6d8', 2.5)
-      c.restore()
-    }
+    disc(c, radius, shade)
+    disc(c, radius, rim)
+    disc(c, radius, texture)
     c.restore()
+    disc(c, radius, null, dark ? '#b3dfed' : '#34556c', 1.2)
+    const end = paintRoute(c, frame)
+    c.restore()
+    return { x: 50 + end.x / 6.2, y: 50 + end.y / 6.2 }
   }
 }
 
