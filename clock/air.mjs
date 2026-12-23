@@ -89,7 +89,9 @@ export function airReading(air, metric) {
   const value = (source === 'station' && report.limit ? '≥' : '') + length(visibility, metric)
   const title = kind && kind !== 'Precipitation' ? kind : 'Visibility'
   if (source === 'model') return 'Modeled visibility · ' + value
-  return title + ' at ' + report.id + ' · ' + value + (title === 'Visibility' ? '' : ' visibility')
+  return title === 'Visibility'
+    ? 'Nearby visibility · ' + value
+    : title + ' reported nearby · ' + value + ' visibility'
 }
 
 export function airNote(air, metric) {

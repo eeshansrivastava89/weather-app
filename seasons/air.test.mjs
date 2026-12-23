@@ -74,6 +74,7 @@ test('date, time zone, station distance, elevation and age constrain evidence', 
   assert.equal(get(series, current).source, 'station')
   assert.equal(get({ ...series, through: '2026-01-13' }, current), null)
   assert.match(airReading(get(series), true), /5 km/)
+  assert.doesNotMatch(airReading(get(series), true), /\bSLC\b/)
   assert.match(airReading(get(series), false), /3.1 mi/)
   assert.match(airNote(get(series), true), /SLC/)
   assert.match(airNote(null, true), /No matching/)

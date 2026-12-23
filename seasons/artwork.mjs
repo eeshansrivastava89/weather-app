@@ -392,14 +392,14 @@ export function makePrint(frame, { dark = false, metric = true, clock, wide = fa
     }
     return result
   }
-  let size = 16,
+  let size = 15,
     rows
   do {
     rows = [...lines(notes, size), ...lines(sources, size)]
-    if (rows.length * size * 1.2 <= 76) break
-    size--
-  } while (size > 10)
-  rows.forEach((row, i) => type(row, 42, height - 91 + i * size * 1.2, inner, size, sans, soft))
+    if (rows.length * size * 1.18 <= 68) break
+    size -= 0.5
+  } while (size > 8)
+  rows.forEach((row, i) => type(row, 42, height - 92 + i * size * 1.18, inner, size, sans, soft))
   paper.setAttribute('role', 'img')
   paper.setAttribute(
     'aria-label',

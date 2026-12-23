@@ -11,7 +11,8 @@
   --blue: light-dark(#316578, #87b9c6);
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   --header: 72px;
-  --view: calc(100svh - var(--header));
+  --footer: 48px;
+  --view: calc(100svh - var(--header) - var(--footer));
   color-scheme: light dark;
 }
 * {
@@ -396,12 +397,13 @@ dd {
   touch-action: pan-y;
 }
 #hubDay {
-  font-size: clamp(21px, 2.1vw, 34px);
+  font-size: clamp(11px, 5.2cqw, 32px);
   letter-spacing: -0.05em;
+  white-space: nowrap;
 }
 #hubYear {
-  font: 13px var(--mono);
-  margin-top: 6px;
+  font: clamp(9.5px, 2.5cqw, 13px) var(--mono);
+  margin-top: clamp(2px, 1cqw, 6px);
   color: var(--soft);
   letter-spacing: 0.08em;
 }
@@ -448,6 +450,9 @@ figcaption {
   padding: 0 9px 0 15px;
   height: 35px;
   font-weight: 500;
+}
+#reset.active {
+  font-weight: 600;
 }
 
 h2 {
@@ -539,6 +544,17 @@ dialog h2 {
   padding: 12px 14px 12px 42px;
   border-radius: 10px;
   background: var(--alt);
+}
+#query::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  cursor: pointer;
+  background: var(--soft);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath stroke='%23000' stroke-width='1.8' stroke-linecap='round' d='M4.5 4.5l7 7m0-7-7 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath stroke='%23000' stroke-width='1.8' stroke-linecap='round' d='M4.5 4.5l7 7m0-7-7 7'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 #query:focus {
   border-color: var(--accent);
@@ -671,6 +687,7 @@ dialog h2 {
 @media (max-width: 559px), (max-width: 760px) and (min-height: 481px) {
   :root {
     --header: 60px;
+    --footer: 0px;
   }
   .wrap {
     width: calc(100% - 40px);
@@ -790,12 +807,6 @@ dialog h2 {
     font-size: 36px;
     margin: 10px 0 0;
   }
-  #hubDay {
-    font-size: 21px;
-  }
-  #hubYear {
-    font-size: 11px;
-  }
   footer {
     gap: 15px;
     font-size: 12px;
@@ -888,7 +899,7 @@ dialog h2 {
   }
   .plate {
     /* Reserve the rim clearance, 56px transport and bottom breathing room. */
-    width: min(100%, var(--view) - 119px);
+    width: min(100% - 48px, var(--view) - 134px);
   }
   #explore {
     min-height: var(--view);
@@ -973,7 +984,7 @@ dialog h2 {
     margin-top: 5px;
   }
   .plate {
-    width: min(100%, 70svh, 660px);
+    width: min(100% - 48px, 65svh, 620px);
   }
   #scene,
   #explore {
@@ -1195,12 +1206,6 @@ footer.wrap {
   #story #place {
     min-height: 40px;
   }
-  #hubDay {
-    font-size: min(21px, 6.75cqw);
-  }
-  #hubYear {
-    font-size: min(11px, 4.1cqw);
-  }
 }
 @media (max-width: 365px) {
   footer.wrap {
@@ -1208,6 +1213,10 @@ footer.wrap {
   }
   #facts dt {
     font-size: 11px;
+  }
+  #where {
+    font-size: 11px;
+    column-gap: 0.9em;
   }
 }
 @media (min-width: 761px) and (min-height: 651px) {
@@ -1458,8 +1467,8 @@ html:has(#gallery[open]) { overflow: hidden; }
   line-height: 1.1;
 }
 @media (max-width: 760px) {
-  #comparison { inset: 6%; }
-  #dismissStory { top: 87.5%; }
+  #comparison { inset: 9.5%; }
+  #dismissStory { top: 85%; }
 }
 /* Trace the case outside the month labels, below the marker buttons. */
 .plate > .timer {
@@ -1520,12 +1529,13 @@ html:has(#gallery[open]) { overflow: hidden; }
 }
 @media (min-width: 761px) and (min-height: 481px) {
   #story #instrument { padding-top: max(25px, 2.5vh); }
-  #story figcaption { margin-top: 28px; }
+  #story figcaption { margin-top: 34px; }
 }
 @media (min-width: 560px) and (max-height: 480px) {
+  :root { --footer: 0px; }
   #scene { height: var(--view); }
   #story #instrument { justify-content: flex-start; padding: 30px 0 0; }
-  #instrument .plate { width: min(100% - 36px, var(--view) - 92px); }
+  #instrument .plate { width: min(100% - 48px, var(--view) - 92px); }
 }
 @media (min-width: 560px) and (max-width: 700px) and (max-height: 480px) {
   .wrap { width: calc(100% - 36px); }

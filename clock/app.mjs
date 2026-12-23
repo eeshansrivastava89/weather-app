@@ -789,7 +789,8 @@ function showDay(paint = true) {
       : age === 1
         ? 'Yesterday'
         : age + ' days ago'
-  $('#reset').disabled = !!data.preview
+  $('#reset').disabled = !!data.preview || (age === 0 && !highlight && !playing)
+  $('#reset').classList.toggle('active', age > 0 && !data.preview)
   $('#prev').disabled = index === 0
   $('#next').disabled = age === 0
   if (!playing) playbackButton()
@@ -1089,9 +1090,19 @@ $('#units').onclick = () => {
   $('#units').ariaLabel = 'Switch to ' + (metric ? 'Fahrenheit' : 'Celsius')
   if (data) resize()
 }
+function syncTheme() {
+  const button = $('#theme')
+  button.ariaLabel = dark ? 'Switch to light theme' : 'Switch to dark theme'
+  button.title = dark ? 'Light theme' : 'Dark theme'
+  button.innerHTML = dark
+    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg>'
+    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></svg>'
+}
+syncTheme()
 $('#theme').onclick = () => {
   dark = !dark
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+  syncTheme()
   resize()
 }
 
